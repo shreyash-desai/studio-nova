@@ -2,7 +2,8 @@
 SUPABASE_URL=https://ohddujncvzsullwyjyaw.supabase.co
 SUPABASE_PUBLISHABLE_KEY=PASTE_YOUR_SUPABASE_ANON_OR_PUBLISHABLE_KEY_HERE
 SUPABASE_SERVICE_ROLE_KEY=PASTE_YOUR_SUPABASE_SECRET_OR_SERVICE_ROLE_KEY_HERE
-SITE_PASSWORD=SSLD
+SITE_PASSWORD=SSLD123
+STAFF_PASSWORD=SSLD
 SESSION_SECRET=PASTE_YOUR_GENERATED_RANDOM_SESSION_SECRET_HERE
 ```
 
@@ -18,6 +19,7 @@ You must add these environment variables in your Vercel dashboard:
 **Note on variables:**
 - `SUPABASE_URL`: Required.
 - `SUPABASE_SERVICE_ROLE_KEY`: Required. This is the privileged server-only key.
-- `SITE_PASSWORD`: Required. Used for application access.
+- `SITE_PASSWORD`: Required. Used for Admin access (e.g. `SSLD123`).
+- `STAFF_PASSWORD`: Optional (defaults to `SSLD`). Used for Staff access.
 - `SESSION_SECRET`: Required. Used to sign session cookies securely.
 - `SUPABASE_PUBLISHABLE_KEY`: Optional. Based on the code audit, all database operations occur strictly server-side using the service role key. The frontend no longer accesses Supabase directly. Therefore, the publishable key is not currently required by the application's implementation, but the placeholder is provided should you need it for future architecture changes.
