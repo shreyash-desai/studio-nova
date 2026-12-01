@@ -19,20 +19,26 @@ export const getPublicOperators = createServerFn({ method: "GET" }).handler(asyn
 export const unlockSite = createServerFn({ method: "POST" })
   .validator((data: { password: string; operatorId: string; operatorName: string; operatorRole: string }) => data)
   .handler(async ({ data }) => {
-    const { getGateSession, passwordMatches, getExpectedPassword, getOperatorPassword } = await import("./gate.server");
-    const expected = await getExpectedPassword();
-    const opExpected = await getOperatorPassword(data.operatorId);
-    const matchesMaster = !!data.password && passwordMatches(data.password, expected);
-    const matchesOp = !!data.password && !!opExpected && passwordMatches(data.password, opExpected);
-    if (!matchesMaster && !matchesOp) {
+    const { getGateSession, verifyOperatorPassword, db } = await import("./gate.server");
+    const client = await db();
+    const { data: op } = await client
+      .from("operators")
+      .select("id, name, role, active")
+      .eq("id", data.operatorId)
+      .single();
+    if (!op || !op.active) {
+      return { ok: false as const };
+    }
+    const valid = await verifyOperatorPassword(op.id, op.role, data.password);
+    if (!valid) {
       return { ok: false as const };
     }
     const session = await getGateSession();
     await session.update({
       unlocked: true,
-      operatorId: data.operatorId,
-      operatorName: data.operatorName,
-      operatorRole: data.operatorRole,
+      operatorId: op.id,
+      operatorName: op.name,
+      operatorRole: op.role,
     });
     return { ok: true as const };
   });
@@ -40,7 +46,7 @@ export const unlockSite = createServerFn({ method: "POST" })
 export const updateOperatorPassword = createServerFn({ method: "POST" })
   .validator((data: { userId: string; newPassword: string }) => data)
   .handler(async ({ data }) => {
-    const { requireUnlocked, db } = await import("./gate.server");
+    const { requireUnlocked, setOperatorPassword } = await import("./gate.server");
     const { logAudit } = await import("./ledger.server");
     const session = await requireUnlocked();
     if (session.data.operatorRole?.toLowerCase() !== "admin") {
@@ -50,19 +56,8 @@ export const updateOperatorPassword = createServerFn({ method: "POST" })
     if (!data.newPassword || data.newPassword.trim().length < 4) {
       throw new Error("Password must be at least 4 characters");
     }
-    const client = await db();
-    const { error } = await client
-      .from("operators")
-      .update({ password: data.newPassword.trim() } as never)
-      .eq("id", data.userId);
-    if (error) {
-      // Fallback: store per-operator passcode in app_settings if operators.password column does not exist
-      const { error: settingsErr } = await client
-        .from("app_settings" as any)
-        .upsert({ key: `operator_password_${data.userId}`, value: data.newPassword.trim() } as never);
-      if (settingsErr) throw new Error(error.message);
-    }
-    await logAudit("update", "operator", data.userId, { by: session.data.operatorName });
+    await setOperatorPassword(data.userId, data.newPassword.trim());
+    await logAudit("update", "operator", data.userId, { by: session.data.operatorName, passwordUpdated: true });
     return { ok: true as const };
   });
 
