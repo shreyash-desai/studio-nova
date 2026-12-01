@@ -89,9 +89,19 @@ export function TxnTable({
               </td>
               <td className="px-4 py-3 text-xs text-muted-foreground">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {r.typology === "print_parts" && (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+                      Print Parts
+                    </span>
+                  )}
                   {r.dispatch_number && (
                     <span className="inline-flex items-center gap-1 font-mono font-bold text-[11px] text-foreground bg-secondary px-2 py-0.5 rounded-full border border-border">
-                      📦 Tracking: {r.dispatch_number}
+                      📦 Track: {r.dispatch_number}
+                    </span>
+                  )}
+                  {(r.lr_number || r.delivery_ref_no) && (
+                    <span className="font-mono font-semibold text-foreground bg-secondary/80 px-1.5 py-0.5 rounded">
+                      LR #{r.lr_number || r.delivery_ref_no}
                     </span>
                   )}
                   {r.invoice_item && (
@@ -101,16 +111,16 @@ export function TxnTable({
                   )}
                   {[
                     r.channel?.name,
-                    r.customer?.name,
+                    r.other_customer_name ? r.other_customer_name : r.customer?.name,
                     r.order_number ? `Order #${r.order_number}` : undefined,
                     r.condition,
                     r.delivered_by ? `Via ${r.delivered_by}` : undefined,
-                    r.delivery_ref_no,
+                    r.paid_by ? `Paid: ${r.paid_by}` : undefined,
                     r.notes,
-                    r.operator ? `Added by ${r.operator.name}` : undefined,
+                    r.operator ? `By ${r.operator.name}` : undefined,
                   ]
                     .filter(Boolean)
-                    .join(" · ") || (r.dispatch_number || r.invoice_item ? "" : "—")}
+                    .join(" · ") || (r.dispatch_number || r.invoice_item || r.lr_number ? "" : "—")}
                 </div>
               </td>
               {onReverse ? (

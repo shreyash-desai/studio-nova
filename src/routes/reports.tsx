@@ -24,10 +24,11 @@ export const Route = createFileRoute("/reports")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  validateSearch: (s: Record<string, unknown>) => ({
-    start: typeof s["start"] === "string" ? s["start"] : undefined,
-    end: typeof s["end"] === "string" ? s["end"] : undefined,
-  }),
+  validateSearch: (s: Record<string, unknown>) => {
+    const start = typeof s["start"] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s["start"]) ? s["start"] : undefined;
+    const end = typeof s["end"] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s["end"]) ? s["end"] : undefined;
+    return { start, end };
+  },
   loaderDeps: ({ search }) => ({ start: search.start ?? monthStart(), end: search.end ?? todayISO() }),
   loader: ({ deps }) => gatedLoad(getLedger({ data: deps })),
   errorComponent: ({ error }) => (

@@ -24,9 +24,10 @@ export const Route = createFileRoute("/log")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  validateSearch: (search: Record<string, unknown>): Search => ({
-    date: typeof search["date"] === "string" ? search["date"] : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): Search => {
+    const raw = typeof search["date"] === "string" ? search["date"] : undefined;
+    return { date: raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : undefined };
+  },
   loaderDeps: ({ search }) => ({ date: search.date ?? todayISO() }),
   loader: ({ deps }) =>
     gatedLoad(getDayLog({ data: { date: deps.date, month: deps.date.slice(0, 7) } })),
@@ -62,9 +63,14 @@ function DailyLog() {
   async function onReverse(row: TxnRow) {
     if (busy) return;
     setBusy(true);
-    await reverse({ data: { id: row.id } });
-    await router.invalidate();
-    setBusy(false);
+    try {
+      await reverse({ data: { id: row.id } });
+      await router.invalidate();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to reverse entry.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

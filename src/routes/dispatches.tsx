@@ -1,17 +1,17 @@
 import { gatedLoad } from "@/lib/gated";
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import { getDispatches, updateDispatch } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
 import { fmtDate, fmtQty, label, isOnlineChannel, parseDispatchMeta, type TxnRow } from "@/lib/txn";
-import { CheckCircle2, Truck, RotateCcw, PackageCheck, AlertCircle, Camera } from "lucide-react";
+import { Camera, Check, ExternalLink, FileText, Image as ImageIcon, X } from "lucide-react";
 
 export const Route = createFileRoute("/dispatches")({
   head: () => ({
     meta: [
       { title: "Dispatch Dashboard · Studio Nova" },
-      { name: "description", content: "B2B and Online marketplace dispatch fulfillment checklists." },
+      { name: "description", content: "B2B, Other, and Online marketplace dispatch fulfillment boards." },
     ],
   }),
   loader: () => gatedLoad(getDispatches()),
@@ -42,7 +42,7 @@ function groupB2BInvoices(rows: TxnRow[]): InvoiceGroup[] {
 
   for (const row of rows) {
     const ch = row.channel?.name || "";
-    if (isOnlineChannel(ch)) continue; // Online channels go to Dispatch 2
+    if (isOnlineChannel(ch)) continue; // Online goes to Board 2
     const key = row.invoice_item?.trim() || `NO-INV-${row.id}`;
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(row);
@@ -55,7 +55,13 @@ function groupB2BInvoices(rows: TxnRow[]): InvoiceGroup[] {
       rows: groupRows,
       meta: parseDispatchMeta(groupRows[0]!),
     }))
-    .sort((a, b) => (b.rep.occurred_on !== a.rep.occurred_on ? (b.rep.occurred_on > a.rep.occurred_on ? 1 : -1) : a.invoice_item.localeCompare(b.invoice_item)));
+    .sort((a, b) =>
+      b.rep.occurred_on !== a.rep.occurred_on
+        ? b.rep.occurred_on > a.rep.occurred_on
+          ? 1
+          : -1
+        : a.invoice_item.localeCompare(b.invoice_item),
+    );
 }
 
 function groupOnlineOrders(rows: TxnRow[]): OnlineOrderGroup[] {
@@ -63,7 +69,7 @@ function groupOnlineOrders(rows: TxnRow[]): OnlineOrderGroup[] {
 
   for (const row of rows) {
     const ch = row.channel?.name || "";
-    if (!isOnlineChannel(ch)) continue; // B2B goes to Dispatch 1
+    if (!isOnlineChannel(ch)) continue; // B2B goes to Board 1
     const key = row.order_number?.trim() || row.invoice_item?.trim() || `ORDER-${row.id}`;
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(row);
@@ -78,7 +84,105 @@ function groupOnlineOrders(rows: TxnRow[]): OnlineOrderGroup[] {
       rows: groupRows,
       meta: parseDispatchMeta(groupRows[0]!),
     }))
-    .sort((a, b) => (b.rep.occurred_on !== a.rep.occurred_on ? (b.rep.occurred_on > a.rep.occurred_on ? 1 : -1) : b.key.localeCompare(a.key)));
+    .sort((a, b) =>
+      b.rep.occurred_on !== a.rep.occurred_on
+        ? b.rep.occurred_on > a.rep.occurred_on
+          ? 1
+          : -1
+        : b.key.localeCompare(a.key),
+    );
+}
+
+// Interactive Photo Upload Cell with Lightbox preview
+function PhotoCell({
+  photoUrl,
+  onUpload,
+  disabled,
+}: {
+  photoUrl?: string | null;
+  onUpload: (dataUrl: string) => void;
+  disabled?: boolean;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showModal, setShowModal] = useState(false);
+
+  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result as string;
+      if (result) onUpload(result);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  return (
+    <div className="flex items-center justify-center">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleFile}
+        className="hidden"
+      />
+
+      {photoUrl ? (
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowModal(true)}
+            className="group relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-md border border-border shadow-xs hover:border-foreground"
+          >
+            <img src={photoUrl} alt="Parcel" className="h-full w-full object-cover" />
+            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+              <ImageIcon className="h-3 w-3 text-white" />
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={disabled}
+            className="text-[10px] text-muted-foreground hover:text-foreground underline"
+          >
+            Change
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={disabled}
+          className="inline-flex items-center gap-1 rounded-full border border-dashed border-input px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-secondary hover:text-foreground transition-all"
+        >
+          <Camera className="h-3 w-3" />
+          <span>Upload</span>
+        </button>
+      )}
+
+      {/* Lightbox Modal */}
+      {showModal && photoUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setShowModal(false)}
+        >
+          <div className="relative max-w-2xl max-h-[85vh] overflow-hidden rounded-2xl bg-card p-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setShowModal(false)}
+              className="absolute right-4 top-4 rounded-full bg-background/80 p-1.5 text-foreground hover:bg-background"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img src={photoUrl} alt="Full size parcel checkout" className="max-h-[75vh] w-auto rounded-xl object-contain mx-auto" />
+            <p className="mt-2 text-center text-xs text-muted-foreground font-mono">
+              Parcel Checkout Photo
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function Dispatches() {
@@ -86,13 +190,16 @@ function Dispatches() {
   const router = useRouter();
   const save = useServerFn(updateDispatch);
 
-  // Two main boards per client mandate:
-  // 1: B2B & Others
-  // 2: Online Dispatches (5 Categories: Amazon, Pepperfry, Flipkart, Claymango, Website)
+  // Board 1: B2B & Others
+  // Board 2: Online Dispatches
   const [board, setBoard] = useState<"b2b" | "online">("b2b");
   const [statusFilter, setStatusFilter] = useState<"pending" | "sent" | "return" | "all">("pending");
   const [onlineChannelFilter, setOnlineChannelFilter] = useState<string>("all");
   const [savingKey, setSavingKey] = useState<string | null>(null);
+
+  // Parts Link Modal state
+  const [partsModalGroup, setPartsModalGroup] = useState<InvoiceGroup | null>(null);
+  const [partsFileUrlInput, setPartsFileUrlInput] = useState("");
 
   const b2bGroups = useMemo(() => groupB2BInvoices(rows), [rows]);
   const onlineGroups = useMemo(() => groupOnlineOrders(rows), [rows]);
@@ -125,9 +232,7 @@ function Dispatches() {
 
       const ch = g.channel_name.toLowerCase();
       const matchesChannel =
-        onlineChannelFilter === "all"
-          ? true
-          : ch.includes(onlineChannelFilter.toLowerCase());
+        onlineChannelFilter === "all" ? true : ch.includes(onlineChannelFilter.toLowerCase());
 
       return matchesStatus && matchesChannel;
     });
@@ -143,70 +248,66 @@ function Dispatches() {
     try {
       const payload: Record<string, unknown> = { ...target };
       payload[field] = value;
-      // If photo is saved, also automatically check tick_item_photo
       if (field === "photo_url") {
         payload["tick_item_photo"] = !!value;
       }
       await save({ data: payload as Parameters<typeof save>[0]["data"] });
       router.invalidate();
     } catch {
-      alert("Failed to update dispatch status.");
+      alert("Failed to save dispatch change. Please retry.");
     } finally {
       setSavingKey(null);
     }
   }
 
-  const onlineCategoriesList = ["All", "Amazon", "Pepperfry", "Flipkart", "Claymango", "Website"];
+  const onlineCategoriesList = ["Amazon", "Pepperfry", "Flipkart", "Claymango", "Website"];
 
   return (
     <AppShell
-      title="Dispatch Dashboard"
-      subtitle="Fulfillment checklists, tracking numbers and parcel verification"
+      title="Dispatch Fulfillment Board"
+      subtitle="Operational shipping checklists for B2B client consignments and marketplace dispatches."
     >
-      {/* 1. Primary Board Selector: Dispatches 1 (B2B) vs Dispatches 2 (Online) */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-        <div className="flex gap-2">
+      {/* Primary Board Switcher */}
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex rounded-full border border-border p-1 bg-secondary/50 w-fit shadow-xs">
           <button
             type="button"
             onClick={() => setBoard("b2b")}
-            className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-all ${
+            className={`flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold transition-all ${
               board === "b2b"
-                ? "bg-foreground text-background shadow-md"
-                : "border border-input text-muted-foreground hover:bg-secondary hover:text-foreground"
+                ? "bg-foreground text-background shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <PackageCheck className="w-4 h-4" />
             <span>Dispatches 1: B2B &amp; Others</span>
-            <span className={`ml-1 rounded-full px-2 py-0.5 text-xs ${board === "b2b" ? "bg-background/20 text-background" : "bg-secondary text-muted-foreground"}`}>
+            <span className="rounded-full bg-primary/20 px-2 py-0.5 text-[10px] text-foreground">
               {b2bGroups.length}
             </span>
           </button>
-
           <button
             type="button"
             onClick={() => setBoard("online")}
-            className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-all ${
+            className={`flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold transition-all ${
               board === "online"
-                ? "bg-foreground text-background shadow-md"
-                : "border border-input text-muted-foreground hover:bg-secondary hover:text-foreground"
+                ? "bg-foreground text-background shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <Truck className="w-4 h-4" />
             <span>Dispatches 2: Online Dispatches</span>
-            <span className={`ml-1 rounded-full px-2 py-0.5 text-xs ${board === "online" ? "bg-background/20 text-background" : "bg-secondary text-muted-foreground"}`}>
+            <span className="rounded-full bg-primary/20 px-2 py-0.5 text-[10px] text-foreground">
               {onlineGroups.length}
             </span>
           </button>
         </div>
 
-        {/* Status Filters: Pending / Sent / Return / All */}
-        <div className="flex items-center gap-1.5 bg-secondary/60 p-1 rounded-full">
+        {/* Status Filter Badges */}
+        <div className="flex flex-wrap items-center gap-1.5 bg-secondary/40 p-1 rounded-full border border-border/80">
           <button
             type="button"
             onClick={() => setStatusFilter("pending")}
             className={`rounded-full px-3.5 py-1 text-xs font-bold transition-all ${
               statusFilter === "pending"
-                ? "bg-background text-foreground shadow-xs"
+                ? "bg-amber-500 text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -217,29 +318,29 @@ function Dispatches() {
             onClick={() => setStatusFilter("sent")}
             className={`rounded-full px-3.5 py-1 text-xs font-bold transition-all ${
               statusFilter === "sent"
-                ? "bg-green-600 text-white shadow-xs"
+                ? "bg-emerald-600 text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            Sent / Dispatched
+            Sent ✓
           </button>
           <button
             type="button"
             onClick={() => setStatusFilter("return")}
             className={`rounded-full px-3.5 py-1 text-xs font-bold transition-all ${
               statusFilter === "return"
-                ? "bg-red-600 text-white shadow-xs"
+                ? "bg-rose-600 text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            Returns
+            Returns ✗
           </button>
           <button
             type="button"
             onClick={() => setStatusFilter("all")}
             className={`rounded-full px-3.5 py-1 text-xs font-bold transition-all ${
               statusFilter === "all"
-                ? "bg-background text-foreground shadow-xs"
+                ? "bg-foreground text-background shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -248,10 +349,21 @@ function Dispatches() {
         </div>
       </div>
 
-      {/* Online Category Pills (For Dispatches 2) */}
+      {/* Online Category Filter Pills (Board 2) */}
       {board === "online" && (
         <div className="mb-5 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-muted-foreground mr-1">5 Categories:</span>
+          <span className="text-xs font-bold text-muted-foreground mr-1">Marketplaces:</span>
+          <button
+            type="button"
+            onClick={() => setOnlineChannelFilter("all")}
+            className={`rounded-full border px-3 py-1 text-xs font-bold transition-all ${
+              onlineChannelFilter === "all"
+                ? "border-foreground bg-foreground text-background"
+                : "border-input text-muted-foreground hover:bg-secondary"
+            }`}
+          >
+            All Channels
+          </button>
           {onlineCategoriesList.map((cat) => {
             const active = cat.toLowerCase() === onlineChannelFilter.toLowerCase();
             return (
@@ -259,7 +371,7 @@ function Dispatches() {
                 key={cat}
                 type="button"
                 onClick={() => setOnlineChannelFilter(cat.toLowerCase())}
-                className={`rounded-full border px-3 py-1 text-xs font-semibold transition-all ${
+                className={`rounded-full border px-3 py-1 text-xs font-bold transition-all ${
                   active
                     ? "border-foreground bg-foreground text-background"
                     : "border-input text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -272,29 +384,50 @@ function Dispatches() {
         </div>
       )}
 
-      {/* 2. Board 1: B2B & Others Dispatches */}
+      {/* BOARD 1: B2B & OTHERS (MATCHES IMAGE 2 SPEC) */}
       {board === "b2b" && (
-        <div className="panel overflow-x-auto">
+        <div className="panel overflow-x-auto rounded-2xl bg-card border border-border shadow-sm">
           <table className="w-full min-w-[1100px] text-sm">
             <thead>
-              <tr className="border-b border-border text-left">
-                <th className="label-plain px-4 py-3">Invoice &amp; Date</th>
-                <th className="label-plain px-4 py-3">Customer</th>
-                <th className="label-plain px-4 py-3">Products</th>
-                <th className="label-plain px-4 py-3">Tracking / Delivery No</th>
-                <th className="label-plain px-4 py-3 text-center">Checkout Photo</th>
-                <th className="label-plain px-4 py-3 text-center">Sent ✓</th>
-                <th className="label-plain px-4 py-3 text-center">Return ✗</th>
-                <th className="label-plain px-4 py-3 text-center">Inv Sent</th>
-                <th className="label-plain px-4 py-3 text-center">Track Sent</th>
-                <th className="label-plain px-4 py-3" />
+              <tr className="border-b border-border text-left bg-muted/30">
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Typology
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Invoice &amp; Date
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Customer &amp; Delivery Partner
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Products
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  LR Number
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
+                  Product Sent
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
+                  Inv Sent
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
+                  Trak ID Sent
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
+                  Photo Sent
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
+                  Parts Link / File
+                </th>
+                <th className="px-4 py-3 text-right" />
               </tr>
             </thead>
             <tbody>
               {visibleB2B.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-16 text-center text-muted-foreground">
-                    No B2B dispatches found in this view.
+                  <td colSpan={11} className="px-4 py-16 text-center text-xs text-muted-foreground">
+                    No {statusFilter} B2B dispatches found.
                   </td>
                 </tr>
               ) : (
@@ -302,34 +435,51 @@ function Dispatches() {
                   const saving = savingKey === group.invoice_item;
                   const isSent = group.meta.tick_sent;
                   const isReturn = group.meta.tick_return;
+                  const isParts = group.meta.typology === "print_parts";
 
                   return (
                     <tr
                       key={group.invoice_item}
-                      className={`border-b border-border/60 hover:bg-secondary/40 transition-colors ${
-                        isReturn ? "bg-red-500/5" : isSent ? "bg-green-500/5" : ""
+                      className={`border-b border-border/50 hover:bg-secondary/40 transition-colors ${
+                        isReturn ? "bg-rose-500/5" : isSent ? "bg-emerald-500/5" : ""
                       }`}
                     >
+                      {/* Typology Badge: Lamp vs Print Parts */}
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-[11px] font-bold ${
+                            isParts
+                              ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
+                              : "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+                          }`}
+                        >
+                          {isParts ? "Print Parts" : "Lamps"}
+                        </span>
+                      </td>
+
                       {/* Invoice & Date */}
                       <td className="px-4 py-3">
                         <div className="font-semibold font-mono text-xs">{group.invoice_item}</div>
                         <div className="text-xs text-muted-foreground mt-0.5">
                           {fmtDate(group.rep.occurred_on)}
                         </div>
-                        {group.rep.order_number ? (
-                          <div className="text-[11px] text-muted-foreground mt-0.5">
-                            PO #{group.rep.order_number}
-                          </div>
-                        ) : null}
                       </td>
 
-                      {/* Customer */}
+                      {/* Customer (via Delivery Partner) */}
                       <td className="px-4 py-3">
                         <div className="font-semibold text-sm">
-                          {group.rep.customer?.name ?? group.rep.channel?.name ?? <span className="text-muted-foreground">—</span>}
+                          {group.meta.other_customer_name ||
+                            group.rep.customer?.name ||
+                            group.rep.channel?.name ||
+                            "—"}
                         </div>
-                        {group.rep.delivered_by ? (
-                          <div className="text-xs text-muted-foreground">Via: {group.rep.delivered_by}</div>
+                        {group.meta.delivered_by || group.rep.delivered_by ? (
+                          <div className="text-xs text-muted-foreground mt-0.5">
+                            Via: <strong>{group.meta.delivered_by || group.rep.delivered_by}</strong>
+                          </div>
+                        ) : null}
+                        {group.meta.paid_by ? (
+                          <div className="text-[11px] text-muted-foreground">Paid: {group.meta.paid_by}</div>
                         ) : null}
                       </td>
 
@@ -345,89 +495,121 @@ function Dispatches() {
                         </ul>
                       </td>
 
-                      {/* Tracking / Dispatch No */}
+                      {/* LR Number: FETCHED, READ-ONLY, STRICTLY LR NUMBER ONLY */}
                       <td className="px-4 py-3">
+                        {group.meta.lr_number ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md font-mono font-bold text-xs bg-secondary/80 border border-border text-foreground shadow-2xs">
+                            {group.meta.lr_number}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground/50 font-mono text-xs">—</span>
+                        )}
+                      </td>
+
+                      {/* Product Sent [✓] */}
+                      <td className="px-4 py-3 text-center">
                         <input
-                          type="text"
-                          defaultValue={group.rep.dispatch_number || group.rep.delivery_ref_no || ""}
-                          onBlur={(e) => {
-                            if (e.target.value !== (group.rep.dispatch_number || "")) {
-                              updateField({ invoice_item: group.invoice_item }, "dispatch_number", e.target.value);
-                            }
-                          }}
-                          placeholder="LR / Tracking #"
-                          className="w-full max-w-[150px] rounded border border-input bg-background px-2.5 py-1 text-xs focus:border-foreground focus:outline-none"
+                          type="checkbox"
+                          checked={isSent}
+                          onChange={(e) =>
+                            updateField({ invoice_item: group.invoice_item }, "tick_sent", e.target.checked)
+                          }
                           disabled={saving}
+                          className="h-4 w-4 cursor-pointer rounded border-input accent-emerald-600"
                         />
                       </td>
 
-                      {/* Photo Button (Placeholder, does not work per request) */}
-                      <td className="px-4 py-3 text-center">
-                        <button
-                          type="button"
-                          disabled
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full border border-input text-muted-foreground bg-secondary/40 cursor-not-allowed opacity-75"
-                          title="Photo placeholder"
-                        >
-                          <Camera className="w-3.5 h-3.5" />
-                          <span>Photo</span>
-                        </button>
-                      </td>
-
-                      {/* Sent Ka Tick */}
-                      <td className="px-4 py-3 text-center">
-                        <label className="inline-flex items-center cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={isSent}
-                            onChange={(e) => updateField({ invoice_item: group.invoice_item }, "tick_sent", e.target.checked)}
-                            disabled={saving}
-                            className="h-4 w-4 cursor-pointer rounded border-input accent-green-600"
-                          />
-                        </label>
-                      </td>
-
-                      {/* Return Ka Tick */}
-                      <td className="px-4 py-3 text-center">
-                        <label className="inline-flex items-center cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={isReturn}
-                            onChange={(e) => updateField({ invoice_item: group.invoice_item }, "tick_return", e.target.checked)}
-                            disabled={saving}
-                            className="h-4 w-4 cursor-pointer rounded border-input accent-red-600"
-                          />
-                        </label>
-                      </td>
-
-                      {/* Invoice Sent */}
+                      {/* Inv Sent [✓] */}
                       <td className="px-4 py-3 text-center">
                         <input
                           type="checkbox"
                           checked={group.rep.tick_send_invoice || false}
-                          onChange={(e) => updateField({ invoice_item: group.invoice_item }, "tick_send_invoice", e.target.checked)}
+                          onChange={(e) =>
+                            updateField(
+                              { invoice_item: group.invoice_item },
+                              "tick_send_invoice",
+                              e.target.checked,
+                            )
+                          }
                           disabled={saving}
                           className="h-4 w-4 cursor-pointer rounded border-input"
                         />
                       </td>
 
-                      {/* Tracking Sent */}
+                      {/* Trak ID Sent [✓] */}
                       <td className="px-4 py-3 text-center">
                         <input
                           type="checkbox"
                           checked={group.rep.tick_send_tracking || false}
-                          onChange={(e) => updateField({ invoice_item: group.invoice_item }, "tick_send_tracking", e.target.checked)}
+                          onChange={(e) =>
+                            updateField(
+                              { invoice_item: group.invoice_item },
+                              "tick_send_tracking",
+                              e.target.checked,
+                            )
+                          }
                           disabled={saving}
                           className="h-4 w-4 cursor-pointer rounded border-input"
                         />
                       </td>
 
-                      {/* Action */}
+                      {/* Photo Sent [✓] */}
+                      <td className="px-4 py-3 text-center">
+                        <PhotoCell
+                          photoUrl={group.meta.photo_url}
+                          onUpload={(url) =>
+                            updateField({ invoice_item: group.invoice_item }, "photo_url", url)
+                          }
+                          disabled={saving}
+                        />
+                      </td>
+
+                      {/* ONLY FOR PARTS: Link / File upload & Confirmation Tickbox */}
+                      <td className="px-4 py-3 text-center">
+                        {isParts ? (
+                          <div className="flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPartsModalGroup(group);
+                                setPartsFileUrlInput(group.meta.parts_file_url || "");
+                              }}
+                              className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold border transition-all ${
+                                group.meta.parts_file_url
+                                  ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30"
+                                  : "border-input text-muted-foreground hover:bg-secondary"
+                              }`}
+                            >
+                              <FileText className="h-3 w-3" />
+                              <span>{group.meta.parts_file_url ? "File Linked" : "Add File"}</span>
+                            </button>
+
+                            <input
+                              type="checkbox"
+                              checked={group.meta.parts_file_confirmed || false}
+                              onChange={(e) =>
+                                updateField(
+                                  { invoice_item: group.invoice_item },
+                                  "parts_file_confirmed",
+                                  e.target.checked,
+                                )
+                              }
+                              disabled={saving}
+                              title="Parts file verified checkbox"
+                              className="h-4 w-4 cursor-pointer rounded border-input accent-purple-600"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">—</span>
+                        )}
+                      </td>
+
+                      {/* Details Link */}
                       <td className="px-4 py-3 text-right">
                         <Link
                           to="/dispatch/$invoiceItem"
                           params={{ invoiceItem: encodeURIComponent(group.invoice_item) }}
-                          className="rounded-full border border-input px-3 py-1 text-xs font-bold text-muted-foreground hover:bg-foreground hover:text-background hover:border-foreground transition-all whitespace-nowrap"
+                          className="rounded-full border border-input px-3 py-1 text-xs font-bold text-muted-foreground hover:bg-foreground hover:text-background transition-all"
                         >
                           Details →
                         </Link>
@@ -441,27 +623,43 @@ function Dispatches() {
         </div>
       )}
 
-      {/* 3. Board 2: Online Dispatches (Amazon, Pepperfry, Flipkart, Claymango, Website) */}
+      {/* BOARD 2: ONLINE DISPATCHES (MATCHES IMAGE 2 SPEC) */}
       {board === "online" && (
-        <div className="panel overflow-x-auto">
+        <div className="panel overflow-x-auto rounded-2xl bg-card border border-border shadow-sm">
           <table className="w-full min-w-[1000px] text-sm">
             <thead>
-              <tr className="border-b border-border text-left">
-                <th className="label-plain px-4 py-3">Channel</th>
-                <th className="label-plain px-4 py-3">Order Number &amp; Date</th>
-                <th className="label-plain px-4 py-3">Items &amp; Qty</th>
-                <th className="label-plain px-4 py-3">Tracking ID / AWB</th>
-                <th className="label-plain px-4 py-3 text-center">Checkout Photo</th>
-                <th className="label-plain px-4 py-3 text-center">Sent ✓</th>
-                <th className="label-plain px-4 py-3 text-center">Return ✗</th>
-                <th className="label-plain px-4 py-3 text-center">Tracking Sent</th>
+              <tr className="border-b border-border text-left bg-muted/30">
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Channel ③
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Order No &amp; Date
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Item &amp; Qty
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Tracking ID / AWB
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
+                  Checkout Photo
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
+                  Sent ✓
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
+                  Return ✗
+                </th>
+                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
+                  Tracking Sent
+                </th>
               </tr>
             </thead>
             <tbody>
               {visibleOnline.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-16 text-center text-muted-foreground">
-                    No online marketplace orders found for this category filter.
+                  <td colSpan={8} className="px-4 py-16 text-center text-xs text-muted-foreground">
+                    No online orders found for this filter.
                   </td>
                 </tr>
               ) : (
@@ -473,8 +671,8 @@ function Dispatches() {
                   return (
                     <tr
                       key={order.key}
-                      className={`border-b border-border/60 hover:bg-secondary/40 transition-colors ${
-                        isReturn ? "bg-red-500/5" : isSent ? "bg-green-500/5" : ""
+                      className={`border-b border-border/50 hover:bg-secondary/40 transition-colors ${
+                        isReturn ? "bg-rose-500/5" : isSent ? "bg-emerald-500/5" : ""
                       }`}
                     >
                       {/* Marketplace Channel Badge */}
@@ -484,7 +682,7 @@ function Dispatches() {
                         </span>
                       </td>
 
-                      {/* Order Number & Date */}
+                      {/* Order No & Date */}
                       <td className="px-4 py-3">
                         <div className="font-semibold font-mono text-xs">{order.order_number}</div>
                         <div className="text-xs text-muted-foreground mt-0.5">
@@ -492,7 +690,7 @@ function Dispatches() {
                         </div>
                       </td>
 
-                      {/* Products */}
+                      {/* Item & Qty */}
                       <td className="px-4 py-3">
                         <ul className="space-y-0.5">
                           {order.rows.map((r) => (
@@ -504,63 +702,73 @@ function Dispatches() {
                         </ul>
                       </td>
 
-                      {/* Tracking ID / AWB — Editable Inline */}
+                      {/* Tracking ID / AWB */}
                       <td className="px-4 py-3">
                         <input
                           type="text"
                           defaultValue={order.rep.dispatch_number || ""}
                           onBlur={(e) => {
                             if (e.target.value !== (order.rep.dispatch_number || "")) {
-                              updateField({ order_number: order.order_number, id: order.rep.id }, "dispatch_number", e.target.value);
+                              updateField(
+                                { order_number: order.order_number, id: order.rep.id },
+                                "dispatch_number",
+                                e.target.value,
+                              );
                             }
                           }}
                           placeholder="AWB / Tracking #"
-                          className="w-full max-w-[180px] rounded border border-input bg-background px-2.5 py-1 text-xs focus:border-foreground focus:outline-none font-mono"
+                          className="w-full max-w-[160px] rounded border border-input bg-background px-2.5 py-1 text-xs font-mono focus:border-foreground focus:outline-none"
                           disabled={saving}
                         />
                       </td>
 
-                      {/* Photo Button (Placeholder, does not work per request) */}
+                      {/* Checkout Photo */}
                       <td className="px-4 py-3 text-center">
-                        <button
-                          type="button"
-                          disabled
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full border border-input text-muted-foreground bg-secondary/40 cursor-not-allowed opacity-75"
-                          title="Photo placeholder"
-                        >
-                          <Camera className="w-3.5 h-3.5" />
-                          <span>Photo</span>
-                        </button>
+                        <PhotoCell
+                          photoUrl={order.meta.photo_url}
+                          onUpload={(url) =>
+                            updateField(
+                              { order_number: order.order_number, id: order.rep.id },
+                              "photo_url",
+                              url,
+                            )
+                          }
+                          disabled={saving}
+                        />
                       </td>
 
-                      {/* Sent Ka Tick */}
+                      {/* Sent [✓] */}
                       <td className="px-4 py-3 text-center">
-                        <label className="inline-flex items-center cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={isSent}
-                            onChange={(e) =>
-                              updateField({ order_number: order.order_number, id: order.rep.id }, "tick_sent", e.target.checked)
-                            }
-                            disabled={saving}
-                            className="h-4 w-4 cursor-pointer rounded border-input accent-green-600"
-                          />
-                        </label>
+                        <input
+                          type="checkbox"
+                          checked={isSent}
+                          onChange={(e) =>
+                            updateField(
+                              { order_number: order.order_number, id: order.rep.id },
+                              "tick_sent",
+                              e.target.checked,
+                            )
+                          }
+                          disabled={saving}
+                          className="h-4 w-4 cursor-pointer rounded border-input accent-emerald-600"
+                        />
                       </td>
 
-                      {/* Return Ka Tick */}
+                      {/* Return [✓] */}
                       <td className="px-4 py-3 text-center">
-                        <label className="inline-flex items-center cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={isReturn}
-                            onChange={(e) =>
-                              updateField({ order_number: order.order_number, id: order.rep.id }, "tick_return", e.target.checked)
-                            }
-                            disabled={saving}
-                            className="h-4 w-4 cursor-pointer rounded border-input accent-red-600"
-                          />
-                        </label>
+                        <input
+                          type="checkbox"
+                          checked={isReturn}
+                          onChange={(e) =>
+                            updateField(
+                              { order_number: order.order_number, id: order.rep.id },
+                              "tick_return",
+                              e.target.checked,
+                            )
+                          }
+                          disabled={saving}
+                          className="h-4 w-4 cursor-pointer rounded border-input accent-rose-600"
+                        />
                       </td>
 
                       {/* Tracking Sent */}
@@ -569,7 +777,11 @@ function Dispatches() {
                           type="checkbox"
                           checked={order.rep.tick_send_tracking || false}
                           onChange={(e) =>
-                            updateField({ order_number: order.order_number, id: order.rep.id }, "tick_send_tracking", e.target.checked)
+                            updateField(
+                              { order_number: order.order_number, id: order.rep.id },
+                              "tick_send_tracking",
+                              e.target.checked,
+                            )
                           }
                           disabled={saving}
                           className="h-4 w-4 cursor-pointer rounded border-input"
@@ -581,6 +793,85 @@ function Dispatches() {
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* PARTS FILE LINK MODAL */}
+      {partsModalGroup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setPartsModalGroup(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-card p-6 shadow-2xl border border-border"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-bold text-sm">3D Print Parts File / Link Upload</h3>
+              <button
+                type="button"
+                onClick={() => setPartsModalGroup(null)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-muted-foreground mb-4">
+              Attach the CAD model, slicing file, or cloud link (Google Drive / Dropbox) for invoice{" "}
+              <strong>{partsModalGroup.invoice_item}</strong>.
+            </p>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1 text-muted-foreground">
+                  File URL or Cloud Link
+                </label>
+                <input
+                  type="url"
+                  value={partsFileUrlInput}
+                  onChange={(e) => setPartsFileUrlInput(e.target.value)}
+                  placeholder="https://drive.google.com/..."
+                  className="field w-full text-xs font-mono"
+                />
+              </div>
+
+              {partsFileUrlInput ? (
+                <a
+                  href={partsFileUrlInput}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-primary underline"
+                >
+                  <ExternalLink className="h-3 w-3" /> Test open link in new tab
+                </a>
+              ) : null}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPartsModalGroup(null)}
+                  className="rounded-full border border-input px-4 py-2 text-xs font-bold text-muted-foreground hover:bg-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateField(
+                      { invoice_item: partsModalGroup.invoice_item },
+                      "parts_file_url",
+                      partsFileUrlInput.trim() || null,
+                    );
+                    setPartsModalGroup(null);
+                  }}
+                  className="rounded-full bg-foreground px-5 py-2 text-xs font-bold text-background hover:opacity-90"
+                >
+                  Save File Link
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </AppShell>

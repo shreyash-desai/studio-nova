@@ -34,21 +34,26 @@ function Unlock() {
     
     setBusy(true);
     setError(false);
-    const password = String(new FormData(e.currentTarget).get("password") ?? "");
-    const { ok } = await unlock({ 
-      data: { 
-        password, 
-        operatorId: op.id, 
-        operatorName: op.name, 
-        operatorRole: op.role 
-      } 
-    });
-    setBusy(false);
-    if (ok) {
-      window.location.href = "/";
-      return;
+    try {
+      const password = String(new FormData(e.currentTarget).get("password") ?? "");
+      const { ok } = await unlock({ 
+        data: { 
+          password, 
+          operatorId: op.id, 
+          operatorName: op.name, 
+          operatorRole: op.role 
+        } 
+      });
+      if (ok) {
+        window.location.href = "/";
+        return;
+      }
+      setError(true);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
     }
-    setError(true);
   }
 
   return (

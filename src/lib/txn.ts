@@ -4,9 +4,11 @@ export type TxnRow = {
   id: string;
   ref: string;
   type: "received" | "used" | "printed" | "sold" | "return";
+  typology?: "lamps" | "print_parts" | string | null;
   occurred_on: string;
   qty: number;
   order_number: string | null;
+  order_date?: string | null;
   condition: string | null;
   notes: string | null;
   reason?: string | null;
@@ -14,9 +16,14 @@ export type TxnRow = {
   edited: boolean;
   created_at: string;
   invoice_item: string | null;
+  lr_number?: string | null;
+  other_customer_name?: string | null;
   delivered_by: string | null;
   delivery_ref_no: string | null;
   dispatch_number: string | null;
+  paid_by?: string | null;
+  parts_file_url?: string | null;
+  parts_file_confirmed?: boolean | null;
   tick_item_photo: boolean;
   tick_send_tracking: boolean;
   tick_send_invoice: boolean | null;
@@ -28,6 +35,10 @@ export type TxnRow = {
   unit_price: number | null;
   product: { id: string; name: string; sku: string | null } | null;
   material: { id: string; name: string } | null;
+  consumable?: { id: string; name: string } | null;
+  print_part_category?: { id: string; name: string } | null;
+  delivery_partner?: { id: string; name: string } | null;
+  payment_channel?: { id: string; name: string } | null;
   channel: { id: string; name: string } | null;
   customer: { id: string; name: string } | null;
   operator: { id: string; name: string } | null;
@@ -75,8 +86,40 @@ export function isCustom3D(row: { product?: { name?: string | null; sku?: string
   return name.includes("custom 3d") || name.includes("custom-3d") || sku.includes("custom-3d");
 }
 
+const NON_LR_VALUES = new Set([
+  "DELHIVERY",
+  "LOCAL",
+  "ABC",
+  "THEIR VEHICLE",
+  "SELF",
+  "DTDC",
+  "BLUEDART",
+  "PORTER",
+  "SPEED POST",
+  "SHIPROCKET",
+  "HAND DELIVERY",
+  "COURIER",
+  "BY HAND",
+]);
+
+export function isNonLrCarrier(val?: string | null): boolean {
+  if (!val) return false;
+  return NON_LR_VALUES.has(val.trim().toUpperCase());
+}
+
 export function parseDispatchMeta(row: TxnRow) {
-  let meta: { tick_sent?: boolean; tick_return?: boolean; photo_url?: string | null } = {};
+  let meta: {
+    tick_sent?: boolean;
+    tick_return?: boolean;
+    photo_url?: string | null;
+    typology?: string;
+    lr_number?: string | null;
+    delivered_by?: string | null;
+    paid_by?: string | null;
+    other_customer_name?: string | null;
+    parts_file_url?: string | null;
+    parts_file_confirmed?: boolean;
+  } = {};
   if (row.reason && row.reason.startsWith("{") && row.reason.endsWith("}")) {
     try {
       meta = JSON.parse(row.reason);
@@ -84,10 +127,39 @@ export function parseDispatchMeta(row: TxnRow) {
       // ignore JSON parse errors
     }
   }
+
+  // Strictly genuine LR Number: never accept carrier names like DELHIVERY, LOCAL, ABC, etc.
+  let resolvedLr: string | null = null;
+  if (row.lr_number && !isNonLrCarrier(row.lr_number)) {
+    resolvedLr = row.lr_number.trim();
+  } else if (meta.lr_number && !isNonLrCarrier(meta.lr_number)) {
+    resolvedLr = meta.lr_number.trim();
+  } else if (row.delivery_ref_no && !isNonLrCarrier(row.delivery_ref_no)) {
+    resolvedLr = row.delivery_ref_no.trim();
+  }
+
+  // Delivered By: if row.delivered_by / meta.delivered_by is set, use it.
+  // Otherwise, if delivery_ref_no was a carrier name ("DELHIVERY", "LOCAL", "ABC"), map it to delivered_by!
+  let resolvedDeliveredBy: string | null = null;
+  if (row.delivered_by) {
+    resolvedDeliveredBy = row.delivered_by.trim();
+  } else if (meta.delivered_by) {
+    resolvedDeliveredBy = meta.delivered_by.trim();
+  } else if (row.delivery_ref_no && isNonLrCarrier(row.delivery_ref_no)) {
+    resolvedDeliveredBy = row.delivery_ref_no.trim();
+  }
+
   return {
     tick_sent: row.tick_sent ?? meta.tick_sent ?? false,
     tick_return: row.tick_return ?? meta.tick_return ?? false,
     photo_url: row.photo_url ?? meta.photo_url ?? null,
+    typology: (row.typology || meta.typology || "lamps") as "lamps" | "print_parts",
+    lr_number: resolvedLr,
+    delivered_by: resolvedDeliveredBy,
+    paid_by: row.paid_by ?? meta.paid_by ?? null,
+    other_customer_name: row.other_customer_name ?? meta.other_customer_name ?? null,
+    parts_file_url: row.parts_file_url ?? meta.parts_file_url ?? null,
+    parts_file_confirmed: row.parts_file_confirmed ?? meta.parts_file_confirmed ?? false,
   };
 }
 
@@ -130,5 +202,12 @@ export function fmtMoney(n: number) {
 }
 
 export function label(row: TxnRow) {
-  return row.product?.name ?? row.material?.name ?? "—";
+  return (
+    row.product?.name ??
+    row.print_part_category?.name ??
+    row.consumable?.name ??
+    row.material?.name ??
+    row.notes ??
+    "—"
+  );
 }

@@ -52,8 +52,11 @@ export function AppShell({
           </nav>
           <button
             onClick={async () => {
-              await lock();
-              router.navigate({ to: "/unlock" });
+              try {
+                await lock();
+              } finally {
+                router.navigate({ to: "/unlock" });
+              }
             }}
             className="ml-auto rounded-full border border-input px-5 py-2 text-xs font-bold text-foreground transition-all hover:bg-secondary hover:shadow-sm lg:ml-0"
           >

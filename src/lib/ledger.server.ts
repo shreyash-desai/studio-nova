@@ -1,23 +1,37 @@
 import { db } from "./gate.server";
+import { parseDispatchMeta, type TxnRow } from "./txn";
 
 export const TXN_SELECT =
-  "id, ref, type, occurred_on, qty, order_number, condition, notes, reason, reversal_of, edited, created_at, invoice_item, delivered_by, delivery_ref_no, dispatch_number, tick_item_photo, tick_send_tracking, tick_send_invoice, added_by, product:products(id,name,sku), material:materials(id,name), channel:channels(id,name), customer:customers(id,name), operator:operators!transactions_added_by_fkey(id,name)";
+  "id, ref, type, occurred_on, qty, unit, unit_price, order_number, order_date, condition, notes, reason, reversal_of, edited, voided, created_at, invoice_item, delivered_by, delivery_ref_no, dispatch_number, tick_item_photo, tick_send_tracking, tick_send_invoice, added_by, product:products(id,name,sku), material:materials(id,name), channel:channels(id,name), customer:customers(id,name), operator:operators!transactions_added_by_fkey(id,name)";
 
 export type EntryInput = {
   type: "received" | "used" | "printed" | "sold" | "return";
+  typology?: "lamps" | "print_parts" | string | null;
   occurred_on?: string | null;
   product_id?: string | null;
   material_id?: string | null;
+  consumable_id?: string | null;
+  print_part_category_id?: string | null;
+  delivery_partner_id?: string | null;
+  payment_channel_id?: string | null;
   qty: number | string;
+  unit?: string | null;
+  unit_price?: number | null;
   channel_id?: string | null;
   customer_id?: string | null;
+  other_customer_name?: string | null;
   order_number?: string | null;
+  order_date?: string | null;
   condition?: string | null;
   notes?: string | null;
   invoice_item?: string | null;
+  lr_number?: string | null;
   delivered_by?: string | null;
   delivery_ref_no?: string | null;
   dispatch_number?: string | null;
+  paid_by?: string | null;
+  parts_file_url?: string | null;
+  parts_file_confirmed?: boolean | null;
   added_by?: string | null;
 };
 
@@ -69,6 +83,25 @@ export function yearRange(year: string) {
   return { start: `${year}-01-01`, end: `${year}-12-31` };
 }
 
+export function hydrateTxnRows(rows: TxnRow[]) {
+  return rows.map((r) => {
+    const meta = parseDispatchMeta(r);
+    return {
+      ...r,
+      typology: meta.typology || r.typology || "lamps",
+      lr_number: meta.lr_number || null,
+      tick_sent: meta.tick_sent,
+      tick_return: meta.tick_return,
+      photo_url: meta.photo_url,
+      other_customer_name: meta.other_customer_name,
+      delivered_by: meta.delivered_by || r.delivered_by,
+      paid_by: meta.paid_by,
+      parts_file_url: meta.parts_file_url,
+      parts_file_confirmed: meta.parts_file_confirmed,
+    };
+  });
+}
+
 export async function fetchRange(start: string, end: string) {
   const client = await db();
   const { data, error } = await client
@@ -81,5 +114,5 @@ export async function fetchRange(start: string, end: string) {
     .order("created_at", { ascending: false })
     .limit(5000);
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return hydrateTxnRows((data ?? []) as TxnRow[]);
 }

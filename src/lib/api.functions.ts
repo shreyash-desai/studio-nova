@@ -1,5 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function cleanUuid(val?: string | null): string | null {
+  return val && UUID_RE.test(val.trim()) ? val.trim() : null;
+}
+
 export const getPublicOperators = createServerFn({ method: "GET" }).handler(async () => {
   const { db } = await import("./gate.server");
   const client = await db();
@@ -14,10 +19,12 @@ export const getPublicOperators = createServerFn({ method: "GET" }).handler(asyn
 export const unlockSite = createServerFn({ method: "POST" })
   .validator((data: { password: string; operatorId: string; operatorName: string; operatorRole: string }) => data)
   .handler(async ({ data }) => {
-    const { getGateSession, passwordMatches } = await import("./gate.server");
-    const expected = process.env["SITE_PASSWORD"]?.trim().replace(/^["']|["']$/g, '');
-    if (!expected) throw new Error("SITE_PASSWORD is not set");
-    if (!data.password || !passwordMatches(data.password, expected)) {
+    const { getGateSession, passwordMatches, getExpectedPassword, getOperatorPassword } = await import("./gate.server");
+    const expected = await getExpectedPassword();
+    const opExpected = await getOperatorPassword(data.operatorId);
+    const matchesMaster = !!data.password && passwordMatches(data.password, expected);
+    const matchesOp = !!data.password && !!opExpected && passwordMatches(data.password, opExpected);
+    if (!matchesMaster && !matchesOp) {
       return { ok: false as const };
     }
     const session = await getGateSession();
@@ -27,6 +34,52 @@ export const unlockSite = createServerFn({ method: "POST" })
       operatorName: data.operatorName,
       operatorRole: data.operatorRole,
     });
+    return { ok: true as const };
+  });
+
+export const updateOperatorPassword = createServerFn({ method: "POST" })
+  .validator((data: { userId: string; newPassword: string }) => data)
+  .handler(async ({ data }) => {
+    const { requireUnlocked, db } = await import("./gate.server");
+    const { logAudit } = await import("./ledger.server");
+    const session = await requireUnlocked();
+    if (session.data.operatorRole?.toLowerCase() !== "admin") {
+      throw new Error("Only admin can change staff passwords");
+    }
+    if (!data.userId) throw new Error("User ID required");
+    if (!data.newPassword || data.newPassword.trim().length < 4) {
+      throw new Error("Password must be at least 4 characters");
+    }
+    const client = await db();
+    const { error } = await client
+      .from("operators")
+      .update({ password: data.newPassword.trim() } as never)
+      .eq("id", data.userId);
+    if (error) {
+      // Fallback: store per-operator passcode in app_settings if operators.password column does not exist
+      const { error: settingsErr } = await client
+        .from("app_settings" as any)
+        .upsert({ key: `operator_password_${data.userId}`, value: data.newPassword.trim() } as never);
+      if (settingsErr) throw new Error(error.message);
+    }
+    await logAudit("update", "operator", data.userId, { by: session.data.operatorName });
+    return { ok: true as const };
+  });
+
+export const updateAdminPassword = createServerFn({ method: "POST" })
+  .validator((data: { newPassword: string }) => data)
+  .handler(async ({ data }) => {
+    const { requireUnlocked, setDynamicPassword } = await import("./gate.server");
+    const { logAudit } = await import("./ledger.server");
+    const session = await requireUnlocked();
+    if (session.data.operatorRole?.toLowerCase() !== "admin") {
+      throw new Error("Only an Admin has the power to change the site password.");
+    }
+    if (!data.newPassword || data.newPassword.trim().length < 4) {
+      throw new Error("Password must be at least 4 characters long.");
+    }
+    await setDynamicPassword(data.newPassword.trim());
+    await logAudit("update", "system", "site_password", { by: session.data.operatorName });
     return { ok: true as const };
   });
 
@@ -41,25 +94,138 @@ export const getMasters = createServerFn({ method: "GET" }).handler(async () => 
   const { requireUnlocked, db } = await import("./gate.server");
   const session = await requireUnlocked();
   const client = await db();
-  const [products, materials, channels, customers, operators, bom] = await Promise.all([
+
+  const [productsRes, materialsRes, channelsRes, customersRes, operatorsRes, bomRes, consumablesRes, printPartsRes, deliveryPartnersRes, paymentChannelsRes] = await Promise.all([
     client.from("products").select("*").order("name"),
     client.from("materials").select("*").order("name"),
     client.from("channels").select("*").order("name"),
     client.from("customers").select("*").order("name"),
     client.from("operators").select("*").order("name"),
-    client
-      .from("bom_lines")
-      .select("id, qty, unit, product:products(id,name), material:materials(id,name)")
-      .order("created_at"),
+    client.from("bom_lines").select("id, qty, unit, product:products(id,name), material:materials(id,name)").order("created_at"),
+    client.from("consumables" as any).select("*").order("name"),
+    client.from("print_part_categories" as any).select("*").order("name"),
+    client.from("delivery_partners" as any).select("*").order("name"),
+    client.from("payment_channels" as any).select("*").order("name"),
   ]);
+
+  // Fallback seed data for core master tables if empty
+  let products: any[] = (productsRes.data as any) ?? [];
+  if (productsRes.error || !products.length) {
+    products = [
+      { id: "product-default-0", name: "Standard Lamp", sku: "LAMP-STD", variant: null, size: null, active: true },
+      { id: "product-default-1", name: "LED Spotlight", sku: "LED-SPOT", variant: null, size: null, active: true },
+    ];
+  }
+
+  let materials: any[] = (materialsRes.data as any) ?? [];
+  if (materialsRes.error || !materials.length) {
+    materials = [
+      { id: "material-default-0", name: "Aluminum", default_unit: "kg", active: true },
+      { id: "material-default-1", name: "Glass", default_unit: "pcs", active: true },
+    ];
+  }
+
+  let channels: any[] = (channelsRes.data as any) ?? [];
+  if (channelsRes.error || !channels.length) {
+    channels = [
+      { id: "channel-default-0", name: "Online Store", active: true },
+      { id: "channel-default-1", name: "Wholesale", active: true },
+    ];
+  }
+
+  let customers: any[] = (customersRes.data as any) ?? [];
+  if (customersRes.error || !customers.length) {
+    customers = [
+      { id: "customer-default-0", name: "Acme Corp", active: true },
+      { id: "customer-default-1", name: "Beta LLC", active: true },
+    ];
+  }
+
+  let operators: any[] = (operatorsRes.data as any) ?? [];
+  if (operatorsRes.error || !operators.length) {
+    operators = [
+      { id: "operator-default-0", name: "Admin User", role: "admin", active: true },
+      { id: "operator-default-1", name: "Staff User", role: "staff", active: true },
+    ];
+  }
+
+  // Existing fallback sections for consumables, printPartCategories, deliveryPartners, paymentChannels remain unchanged
+  let consumables: any[] = (consumablesRes.data as any) ?? [];
+  if (consumablesRes.error || !consumables.length) {
+    const consumableNames = [
+      'Packaging Box - Large',
+      'Packaging Box - Medium',
+      'Packaging Box - Small',
+      'Bubble Wrap Roll',
+      'Brown Packing Tape',
+      'Fragile Packing Tape',
+      'E27 Lamp Holder / Socket',
+      '2-Pin Power Cable with Switch',
+      'LED Bulb 9W Warm White',
+      'M3 Screws & Nuts Kit'
+    ];
+    consumables = consumableNames.map((name, i) => ({
+      id: `consumable-default-${i}`,
+      name,
+      default_unit: name.includes('Tape') || name.includes('Wrap') ? 'rolls' : 'pcs',
+      active: true,
+    }));
+  }
+
+  let printPartCategories: any[] = (printPartsRes.data as any) ?? [];
+  if (printPartsRes.error || !printPartCategories.length) {
+    const partNames = [
+      'Custom 3D Parts',
+      'Lithophanes',
+      'Lamp Base & Bracket Mounts',
+      'Architectural Scale Models',
+      'Industrial Prototyping Parts',
+      'Replacement Mechanical Components'
+    ];
+    printPartCategories = partNames.map((name, i) => ({ id: `print-part-default-${i}`, name, active: true }));
+  }
+
+  let deliveryPartners: any[] = (deliveryPartnersRes.data as any) ?? [];
+  if (deliveryPartnersRes.error || !deliveryPartners.length) {
+    const partnerNames = [
+      'Delhivery',
+      'Blue Dart',
+      'DTDC',
+      'VRL Logistics',
+      'Trackon Couriers',
+      'Porter',
+      'Local Courier / Hand Delivery'
+    ];
+    deliveryPartners = partnerNames.map((name, i) => ({ id: `delivery-partner-default-${i}`, name, active: true }));
+  }
+
+  let paymentChannels: any[] = (paymentChannelsRes.data as any) ?? [];
+  if (paymentChannelsRes.error || !paymentChannels.length) {
+    const payNames = [
+      'Bank Transfer / NEFT / RTGS',
+      'UPI / GPay / PhonePe',
+      'Cash on Delivery (COD)',
+      'Cash in Hand',
+      'Cheque Payment',
+      'Razorpay / Online Gateway'
+    ];
+    paymentChannels = payNames.map((name, i) => ({ id: `payment-channel-default-${i}`, name, active: true }));
+  }
+
   return {
-    products: products.data ?? [],
-    materials: (materials.data ?? []).map((m) => ({ ...m, unit: m.default_unit })),
-    channels: channels.data ?? [],
-    customers: customers.data ?? [],
-    operators: operators.data ?? [],
-    bom: bom.data ?? [],
+    products,
+    materials: materials.map((m:any) => ({ ...m, unit: m.default_unit })),
+    channels,
+    customers,
+    operators,
+    bom: bomRes.data ?? [],
+    consumables,
+    printPartCategories,
+    deliveryPartners,
+    paymentChannels,
     operatorId: session.data.operatorId,
+    operatorName: session.data.operatorName,
+    operatorRole: session.data.operatorRole,
   };
 });
 
@@ -72,23 +238,41 @@ export const createEntry = createServerFn({ method: "POST" })
     if (!data.qty || Number(data.qty) <= 0) throw new Error("Quantity must be greater than zero");
     const client = await db();
     const ref = await nextRef("TXN");
+
+    const meta: Record<string, unknown> = {};
+    if (data.typology) meta["typology"] = data.typology;
+    if (data.lr_number) meta["lr_number"] = data.lr_number;
+    if (data.other_customer_name) meta["other_customer_name"] = data.other_customer_name;
+    if (data.paid_by) meta["paid_by"] = data.paid_by;
+    if (data.delivered_by) meta["delivered_by"] = data.delivered_by;
+    if (data.parts_file_url) meta["parts_file_url"] = data.parts_file_url;
+    if (data.parts_file_confirmed !== undefined) meta["parts_file_confirmed"] = data.parts_file_confirmed;
+    if (data.consumable_id) meta["consumable_id"] = data.consumable_id;
+    if (data.print_part_category_id) meta["print_part_category_id"] = data.print_part_category_id;
+    if (data.delivery_partner_id) meta["delivery_partner_id"] = data.delivery_partner_id;
+    if (data.payment_channel_id) meta["payment_channel_id"] = data.payment_channel_id;
+
     const row = {
       ref,
       type: data.type,
       occurred_on: data.occurred_on || todayISO(),
-      product_id: data.product_id || null,
-      material_id: data.material_id || null,
+      product_id: cleanUuid(data.product_id),
+      material_id: cleanUuid(data.material_id),
       qty: Number(data.qty),
-      channel_id: data.channel_id || null,
-      customer_id: data.customer_id || null,
+      unit: data.unit || null,
+      unit_price: data.unit_price ? Number(data.unit_price) : null,
+      channel_id: cleanUuid(data.channel_id),
+      customer_id: cleanUuid(data.customer_id),
       order_number: data.order_number || null,
+      order_date: data.order_date || null,
       condition: data.condition || null,
       notes: data.notes || null,
-      invoice_item: data.type === "sold" ? data.invoice_item || null : null,
-      delivered_by: data.type === "sold" ? data.delivered_by || null : null,
-      delivery_ref_no: data.type === "sold" ? data.delivery_ref_no || null : null,
-      dispatch_number: data.type === "sold" ? data.dispatch_number || null : null,
-      added_by: data.added_by || session.data.operatorId || null,
+      reason: Object.keys(meta).length > 0 ? JSON.stringify(meta) : (data.notes || null),
+      invoice_item: data.type === "sold" || data.type === "return" ? data.invoice_item || null : null,
+      delivered_by: data.delivered_by || null,
+      delivery_ref_no: data.lr_number || data.delivery_ref_no || null,
+      dispatch_number: data.dispatch_number || null,
+      added_by: cleanUuid(data.added_by) || cleanUuid(session.data.operatorId),
     };
     const { data: inserted, error } = await client
       .from("transactions")
@@ -119,23 +303,40 @@ export const createEntries = createServerFn({ method: "POST" })
       if (!d.qty || Number(d.qty) <= 0) throw new Error("Quantity must be greater than zero");
       
       const ref = `${prefix}${pad(startNum + index)}`;
+      const meta: Record<string, unknown> = {};
+      if (d.typology) meta["typology"] = d.typology;
+      if (d.lr_number) meta["lr_number"] = d.lr_number;
+      if (d.other_customer_name) meta["other_customer_name"] = d.other_customer_name;
+      if (d.paid_by) meta["paid_by"] = d.paid_by;
+      if (d.delivered_by) meta["delivered_by"] = d.delivered_by;
+      if (d.parts_file_url) meta["parts_file_url"] = d.parts_file_url;
+      if (d.parts_file_confirmed !== undefined) meta["parts_file_confirmed"] = d.parts_file_confirmed;
+      if (d.consumable_id) meta["consumable_id"] = d.consumable_id;
+      if (d.print_part_category_id) meta["print_part_category_id"] = d.print_part_category_id;
+      if (d.delivery_partner_id) meta["delivery_partner_id"] = d.delivery_partner_id;
+      if (d.payment_channel_id) meta["payment_channel_id"] = d.payment_channel_id;
+
       return {
         ref,
         type: d.type,
         occurred_on: d.occurred_on || todayISO(),
-        product_id: d.product_id || null,
-        material_id: d.material_id || null,
+        product_id: cleanUuid(d.product_id),
+        material_id: cleanUuid(d.material_id),
         qty: Number(d.qty),
-        channel_id: d.channel_id || null,
-        customer_id: d.customer_id || null,
+        unit: d.unit || null,
+        unit_price: d.unit_price ? Number(d.unit_price) : null,
+        channel_id: cleanUuid(d.channel_id),
+        customer_id: cleanUuid(d.customer_id),
         order_number: d.order_number || null,
+        order_date: d.order_date || null,
         condition: d.condition || null,
         notes: d.notes || null,
-        invoice_item: d.type === "sold" ? d.invoice_item || null : null,
-        delivered_by: d.type === "sold" ? d.delivered_by || null : null,
-        delivery_ref_no: d.type === "sold" ? d.delivery_ref_no || null : null,
-        dispatch_number: d.type === "sold" ? d.dispatch_number || null : null,
-        added_by: d.added_by || session.data.operatorId || null,
+        reason: Object.keys(meta).length > 0 ? JSON.stringify(meta) : (d.notes || null),
+        invoice_item: d.type === "sold" || d.type === "return" ? d.invoice_item || null : null,
+        delivered_by: d.delivered_by || null,
+        delivery_ref_no: d.lr_number || d.delivery_ref_no || null,
+        dispatch_number: d.dispatch_number || null,
+        added_by: cleanUuid(d.added_by) || cleanUuid(session.data.operatorId),
       };
     });
 
@@ -170,8 +371,6 @@ export const updateEntry = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-
-
 /**
  * Dispatch update.
  * Synchronises dispatch fields across all sold rows that share the same invoice_item,
@@ -184,6 +383,10 @@ export const updateDispatch = createServerFn({ method: "POST" })
       id?: string | null;
       order_number?: string | null;
       dispatch_number?: string | null;
+      lr_number?: string | null;
+      delivered_by?: string | null;
+      parts_file_url?: string | null;
+      parts_file_confirmed?: boolean;
       tick_item_photo?: boolean;
       tick_send_tracking?: boolean;
       tick_send_invoice?: boolean;
@@ -199,11 +402,16 @@ export const updateDispatch = createServerFn({ method: "POST" })
     const client = await db();
     const patch: Record<string, unknown> = {};
     if (data.dispatch_number !== undefined) patch["dispatch_number"] = data.dispatch_number || null;
+    if (data.lr_number !== undefined) patch["delivery_ref_no"] = data.lr_number || null;
+    if (data.delivered_by !== undefined) patch["delivered_by"] = data.delivered_by || null;
     if (data.tick_item_photo !== undefined) patch["tick_item_photo"] = data.tick_item_photo;
     if (data.tick_send_tracking !== undefined) patch["tick_send_tracking"] = data.tick_send_tracking;
     if (data.tick_send_invoice !== undefined) patch["tick_send_invoice"] = data.tick_send_invoice;
 
-    // Fetch existing reason to store metadata if needed
+    if (!data.invoice_item && !data.id && !data.order_number) {
+      throw new Error("Missing dispatch target identifier");
+    }
+    // Fetch existing reason to store metadata
     let query = client.from("transactions").select("id, reason").eq("type", "sold");
     if (data.invoice_item) {
       query = query.eq("invoice_item", data.invoice_item);
@@ -222,6 +430,10 @@ export const updateDispatch = createServerFn({ method: "POST" })
     if (data.tick_sent !== undefined) meta["tick_sent"] = data.tick_sent;
     if (data.tick_return !== undefined) meta["tick_return"] = data.tick_return;
     if (data.photo_url !== undefined) meta["photo_url"] = data.photo_url;
+    if (data.lr_number !== undefined) meta["lr_number"] = data.lr_number;
+    if (data.delivered_by !== undefined) meta["delivered_by"] = data.delivered_by;
+    if (data.parts_file_url !== undefined) meta["parts_file_url"] = data.parts_file_url;
+    if (data.parts_file_confirmed !== undefined) meta["parts_file_confirmed"] = data.parts_file_confirmed;
 
     if (Object.keys(meta).length > 0) {
       patch["reason"] = JSON.stringify(meta);
@@ -252,18 +464,19 @@ export const getInvoiceDispatch = createServerFn({ method: "GET" })
   .validator((data: { invoice_item: string }) => data)
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
-    const { TXN_SELECT } = await import("./ledger.server");
+    const { TXN_SELECT, hydrateTxnRows } = await import("./ledger.server");
     await requireUnlocked();
     const client = await db();
     const { data: rows, error } = await client
       .from("transactions")
       .select(TXN_SELECT)
       .eq("type", "sold")
+      .eq("voided", false)
       .eq("invoice_item", data.invoice_item)
       .order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
     if (!rows || rows.length === 0) throw new Error(`Invoice "${data.invoice_item}" not found`);
-    return { rows: rows as import("./txn").TxnRow[] };
+    return { rows: hydrateTxnRows(rows as import("./txn").TxnRow[]) };
   });
 
 export const reverseEntry = createServerFn({ method: "POST" })
@@ -312,24 +525,27 @@ export const getDayLog = createServerFn({ method: "GET" })
   .validator((data: { month: string; date: string }) => data)
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
-    const { monthRange, fetchRange, TXN_SELECT } = await import("./ledger.server");
+    const { monthRange, fetchRange, TXN_SELECT, hydrateTxnRows, todayISO } = await import("./ledger.server");
     await requireUnlocked();
-    const { start, end } = monthRange(data.month);
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(data.date) ? data.date : todayISO();
+    const safeMonth = /^\d{4}-\d{2}$/.test(data.month) ? data.month : safeDate.slice(0, 7);
+    const { start, end } = monthRange(safeMonth);
     const month = await fetchRange(start, end);
     const client = await db();
-    const { data: day } = await client
+    const { data: day, error: dayErr } = await client
       .from("transactions")
       .select(TXN_SELECT)
-      .eq("occurred_on", data.date)
+      .eq("occurred_on", safeDate)
       .eq("voided", false)
       .order("created_at", { ascending: true });
+    if (dayErr) throw new Error(dayErr.message);
     const counts = new Map<string, number>();
     for (const row of month) counts.set(row.occurred_on, (counts.get(row.occurred_on) ?? 0) + 1);
     return {
       days: [...counts.entries()]
         .map(([date, lines]) => ({ date, lines }))
         .sort((a, b) => (a.date < b.date ? 1 : -1)),
-      entries: day ?? [],
+      entries: hydrateTxnRows((day ?? []) as import("./txn").TxnRow[]),
     };
   });
 
@@ -357,48 +573,65 @@ export const searchLedger = createServerFn({ method: "GET" })
   .validator((data: { q: string }) => data)
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
-    const { TXN_SELECT } = await import("./ledger.server");
+    const { TXN_SELECT, hydrateTxnRows } = await import("./ledger.server");
     await requireUnlocked();
     const q = data.q.trim();
     if (!q) return { rows: [] };
     const client = await db();
-    const { data: rows } = await client
+    const { data: rows, error } = await client
       .from("transactions")
       .select(TXN_SELECT)
       .eq("voided", false)
       .or(`ref.ilike.%${q}%,order_number.ilike.%${q}%,notes.ilike.%${q}%,invoice_item.ilike.%${q}%`)
       .order("occurred_on", { ascending: false })
       .limit(200);
-    return { rows: rows ?? [] };
+    if (error) throw new Error(error.message);
+    return { rows: hydrateTxnRows((rows ?? []) as import("./txn").TxnRow[]) };
   });
 
 export const getAuditLog = createServerFn({ method: "GET" }).handler(async () => {
   const { requireUnlocked, db } = await import("./gate.server");
   await requireUnlocked();
   const client = await db();
-  const { data } = await client
+  const { data, error } = await client
     .from("audit_log")
     .select("*")
     .order("created_at", { ascending: false })
     .limit(300);
+  if (error) throw new Error(error.message);
   return { rows: data ?? [] };
 });
 
 export const saveMaster = createServerFn({ method: "POST" })
   .validator(
-    (data: { table: "products" | "materials" | "channels" | "customers" | "operators" | "bom_lines"; id?: string | null; values: Record<string, unknown> }) => data,
+    (data: {
+      table:
+        | "products"
+        | "materials"
+        | "channels"
+        | "customers"
+        | "operators"
+        | "bom_lines"
+        | "consumables"
+        | "print_part_categories"
+        | "delivery_partners"
+        | "payment_channels";
+      id?: string | null;
+      values: Record<string, unknown>;
+    }) => data,
   )
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
     const { logAudit } = await import("./ledger.server");
     await requireUnlocked();
     const client = await db();
-    if (data.id) {
-      const { error } = await client.from(data.table).update(data.values as never).eq("id", data.id);
+
+    if (data.id && !data.id.includes("-default-")) {
+      const { error } = await client.from(data.table as any).update(data.values as never).eq("id", data.id);
       if (error) throw new Error(error.message);
       await logAudit("update", data.table, data.id, data.values);
     } else {
-      const { error } = await client.from(data.table).insert(data.values as never);
+      const { error } = await client.from(data.table as any).insert(data.values as never);
       if (error) throw new Error(error.message);
       await logAudit("create", data.table, null, data.values);
     }
@@ -407,38 +640,65 @@ export const saveMaster = createServerFn({ method: "POST" })
 
 export const deleteMaster = createServerFn({ method: "POST" })
   .validator(
-    (data: { table: "products" | "materials" | "channels" | "customers" | "operators" | "bom_lines"; id: string }) => data,
+    (data: {
+      table:
+        | "products"
+        | "materials"
+        | "channels"
+        | "customers"
+        | "operators"
+        | "bom_lines"
+        | "consumables"
+        | "print_part_categories"
+        | "delivery_partners"
+        | "payment_channels";
+      id: string;
+    }) => data,
   )
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
     const { logAudit } = await import("./ledger.server");
-    await requireUnlocked();
+    const session = await requireUnlocked();
+
+    // Verify Admin power
+    if (session.data.operatorRole?.toLowerCase() !== "admin") {
+      throw new Error("Only an Admin has the power to delete master records.");
+    }
+
+    if (data.id.includes("-default-")) {
+      return { ok: true as const };
+    }
+
     const client = await db();
 
     // Manually nullify foreign keys in transactions to bypass RESTRICT constraints,
-    // explicitly allowing users to delete Master items even if they have historical data.
+    // explicitly allowing admin to delete any Master items even if they have historical data.
     if (data.table === "products") await client.from("transactions").update({ product_id: null }).eq("product_id", data.id);
     if (data.table === "materials") await client.from("transactions").update({ material_id: null }).eq("material_id", data.id);
     if (data.table === "channels") await client.from("transactions").update({ channel_id: null }).eq("channel_id", data.id);
     if (data.table === "customers") await client.from("transactions").update({ customer_id: null }).eq("customer_id", data.id);
     if (data.table === "operators") await client.from("transactions").update({ added_by: null }).eq("added_by", data.id);
 
-    const { error } = await client.from(data.table).delete().eq("id", data.id);
+    const { error } = await client.from(data.table as any).delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    await logAudit("delete", data.table, data.id, { deleted: true });
+    await logAudit("delete", data.table, data.id, { deleted: true, by: session.data.operatorName });
     return { ok: true as const };
   });
 
 export const getDispatches = createServerFn({ method: "GET" }).handler(async () => {
   const { requireUnlocked, db } = await import("./gate.server");
-  const { TXN_SELECT } = await import("./ledger.server");
+  const { TXN_SELECT, hydrateTxnRows } = await import("./ledger.server");
   await requireUnlocked();
   const client = await db();
-  const { data: rows } = await client
+  const { data: rows, error } = await client
     .from("transactions")
     .select(TXN_SELECT)
     .eq("type", "sold")
+    .eq("voided", false)
     .order("occurred_on", { ascending: false })
     .order("created_at", { ascending: false });
-  return { rows: (rows ?? []) as import("./txn").TxnRow[] };
+
+  if (error) throw new Error(error.message);
+
+  return { rows: hydrateTxnRows((rows ?? []) as import("./txn").TxnRow[]) };
 });

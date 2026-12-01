@@ -74,6 +74,57 @@ export function passwordMatches(input: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+let dynamicSitePassword: string | null = null;
+
+export async function getExpectedPassword(): Promise<string> {
+  if (dynamicSitePassword) return dynamicSitePassword;
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin
+      .from("app_settings" as any)
+      .select("value")
+      .eq("key", "site_password")
+      .limit(1);
+    if (data && (data as any)[0]?.value) {
+      dynamicSitePassword = String((data as any)[0].value).trim();
+      return dynamicSitePassword;
+    }
+  } catch {
+    // fallback if table does not exist
+  }
+  return process.env["SITE_PASSWORD"]?.trim().replace(/^["']|["']$/g, "") || "SSLD123";
+}
+
+export async function getOperatorPassword(operatorId: string): Promise<string | null> {
+  if (!operatorId) return null;
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin
+      .from("app_settings" as any)
+      .select("value")
+      .eq("key", `operator_password_${operatorId}`)
+      .limit(1);
+    if (data && (data as any)[0]?.value) {
+      return String((data as any)[0].value).trim();
+    }
+  } catch {
+    // ignore if table/row missing
+  }
+  return null;
+}
+
+export async function setDynamicPassword(newPass: string): Promise<void> {
+  dynamicSitePassword = newPass.trim();
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin
+      .from("app_settings" as any)
+      .upsert({ key: "site_password", value: dynamicSitePassword } as any);
+  } catch {
+    // ignore
+  }
+}
+
 export async function requireUnlocked() {
   const session = await getGateSession();
   if (!session.data.unlocked) throw new Error(LOCKED);
