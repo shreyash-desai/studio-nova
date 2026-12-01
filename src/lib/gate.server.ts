@@ -85,9 +85,6 @@ function hashMatches(input: string, expectedHashHex: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-let dynamicSitePasswordHash: string | null = null;
-const dynamicOperatorHashes = new Map<string, string>();
-
 async function getLatestStoredHash(entity: string, entityId: string): Promise<string | null> {
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -117,23 +114,18 @@ export function getDefaultStaffPassword(): string {
 
 export async function setDynamicPassword(newPass: string): Promise<void> {
   const hash = sha256Hex(newPass.trim());
-  dynamicSitePasswordHash = hash;
-  try {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.from("audit_log").insert({
-      action: "password_set",
-      entity: "system",
-      entity_id: "site_password",
-      detail: { hash } as never,
-    });
-  } catch {
-    // ignore
-  }
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { error } = await supabaseAdmin.from("audit_log").insert({
+    action: "password_set",
+    entity: "system",
+    entity_id: "site_password",
+    detail: { hash } as never,
+  });
+  if (error) throw new Error(error.message);
 }
 
 export async function setOperatorPassword(operatorId: string, newPass: string): Promise<void> {
   const hash = sha256Hex(newPass.trim());
-  dynamicOperatorHashes.set(operatorId, hash);
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { error } = await supabaseAdmin.from("audit_log").insert({
     action: "password_set",
@@ -151,29 +143,27 @@ export async function verifyOperatorPassword(
 ): Promise<boolean> {
   if (!inputPassword) return false;
 
-  // 1. Check per-operator custom password (memory -> audit_log)
-  let opHash = dynamicOperatorHashes.get(operatorId) ?? null;
-  if (!opHash) {
-    opHash = await getLatestStoredHash("operator", operatorId);
-    if (opHash) dynamicOperatorHashes.set(operatorId, opHash);
-  }
+  // 1. Check per-operator custom password in database
+  const opHash = await getLatestStoredHash("operator", operatorId);
   if (opHash) {
     return hashMatches(inputPassword, opHash);
   }
 
-  // 2. Role-based password: Admin uses master site password (default SSLD123), Staff uses staff password (default SSLD)
+  // 2. Role-based password from database (Admin: site_password, Staff: staff_password)
   const isAdmin = role.trim().toLowerCase() === "admin";
   if (isAdmin) {
-    if (!dynamicSitePasswordHash) {
-      dynamicSitePasswordHash = await getLatestStoredHash("system", "site_password");
+    const siteHash = await getLatestStoredHash("system", "site_password");
+    if (siteHash) {
+      return hashMatches(inputPassword, siteHash);
     }
-    if (dynamicSitePasswordHash) {
-      return hashMatches(inputPassword, dynamicSitePasswordHash);
-    }
-    return passwordMatches(inputPassword, await getExpectedPassword());
+    return passwordMatches(inputPassword, "SSLD123");
   }
 
-  return passwordMatches(inputPassword, getDefaultStaffPassword());
+  const staffHash = await getLatestStoredHash("system", "staff_password");
+  if (staffHash) {
+    return hashMatches(inputPassword, staffHash);
+  }
+  return passwordMatches(inputPassword, "SSLD");
 }
 
 export async function requireUnlocked() {
