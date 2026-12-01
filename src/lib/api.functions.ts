@@ -618,7 +618,10 @@ export const saveMaster = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
     const { logAudit } = await import("./ledger.server");
-    await requireUnlocked();
+    const session = await requireUnlocked();
+    if (data.table === "operators" && session.data.operatorRole?.toLowerCase() !== "admin") {
+      throw new Error("Only an Admin can add or modify operators.");
+    }
     const client = await db();
 
     if (data.id && !data.id.includes("-default-")) {

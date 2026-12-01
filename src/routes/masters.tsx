@@ -484,7 +484,12 @@ function Masters() {
           </div>
         ) : null}
 
-        {/* Add / Edit Form Panel */}
+        {/* Add / Edit Form Panel (Operators tab is Admin-only) */}
+        {tab === "operators" && !isAdmin ? (
+          <div className="panel p-4 rounded-2xl bg-secondary/40 border border-border text-xs text-muted-foreground">
+            <span className="font-semibold text-foreground">View-only:</span> Only an Administrator can add, edit, delete, or change passwords for operators.
+          </div>
+        ) : (
           <form onSubmit={onSaveItem} className="panel p-5 rounded-2xl bg-card border border-border shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -608,6 +613,7 @@ function Masters() {
               </div>
             </div>
           </form>
+        )}
 
           {/* Search Bar & Stats */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -693,13 +699,15 @@ function Masters() {
 
                       <td className="px-4 py-3 text-right">
                         <div className="flex justify-end items-center gap-1.5">
-                          <button
-                            onClick={() => onEdit(row)}
-                            className="flex items-center gap-1 rounded-full border border-input px-3 py-1 text-xs font-bold text-muted-foreground hover:bg-foreground hover:text-background transition-all"
-                          >
-                            <Edit2 className="h-3 w-3" />
-                            Edit
-                          </button>
+                          {tab !== "operators" || isAdmin ? (
+                            <button
+                              onClick={() => onEdit(row)}
+                              className="flex items-center gap-1 rounded-full border border-input px-3 py-1 text-xs font-bold text-muted-foreground hover:bg-foreground hover:text-background transition-all"
+                            >
+                              <Edit2 className="h-3 w-3" />
+                              Edit
+                            </button>
+                          ) : null}
                           {isAdmin ? (
                             <button
                               onClick={() => onDelete(row)}
