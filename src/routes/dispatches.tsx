@@ -1,10 +1,10 @@
 import { gatedLoad } from "@/lib/gated";
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState, useRef } from "react";
+import { useMemo, useState } from "react";
 import { getDispatches, updateDispatch } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
-import { fmtDate, fmtQty, label, isOnlineChannel, parseDispatchMeta, type TxnRow } from "@/lib/txn";
+import { fmtDate, fmtQty, label, isOnlineChannel, parseDispatchMeta, DISPATCH_PHOTO_DRIVE_FOLDER, type TxnRow } from "@/lib/txn";
 import { Camera, Check, ExternalLink, FileText, Image as ImageIcon, X } from "lucide-react";
 
 export const Route = createFileRoute("/dispatches")({
@@ -93,83 +93,181 @@ function groupOnlineOrders(rows: TxnRow[]): OnlineOrderGroup[] {
     );
 }
 
-// Interactive Photo Upload Cell with Lightbox preview
+// Interactive Google Drive Photo Link Cell
 function PhotoCell({
   photoUrl,
+  photoTicked,
   onUpload,
   disabled,
 }: {
   photoUrl?: string | null;
-  onUpload: (dataUrl: string) => void;
+  photoTicked?: boolean;
+  onUpload: (url: string) => void;
   disabled?: boolean;
 }) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [showModal, setShowModal] = useState(false);
-
-  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) onUpload(result);
-    };
-    reader.readAsDataURL(file);
-  }
+  const [showLightbox, setShowLightbox] = useState(false);
+  const [linkInput, setLinkInput] = useState(photoUrl || "");
+  const isDataImage = !!photoUrl && photoUrl.startsWith("data:image/");
 
   return (
     <div className="flex items-center justify-center">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={handleFile}
-        className="hidden"
-      />
-
       {photoUrl ? (
         <div className="flex items-center gap-1.5">
+          {isDataImage ? (
+            <button
+              type="button"
+              onClick={() => setShowLightbox(true)}
+              className="group relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-md border border-border shadow-xs hover:border-foreground"
+            >
+              <img src={photoUrl} alt="Parcel" className="h-full w-full object-cover" />
+              <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                <ImageIcon className="h-3 w-3 text-white" />
+              </div>
+            </button>
+          ) : (
+            <a
+              href={photoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 transition-all"
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span>View Drive</span>
+            </a>
+          )}
           <button
             type="button"
-            onClick={() => setShowModal(true)}
-            className="group relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-md border border-border shadow-xs hover:border-foreground"
-          >
-            <img src={photoUrl} alt="Parcel" className="h-full w-full object-cover" />
-            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-              <ImageIcon className="h-3 w-3 text-white" />
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              setLinkInput(photoUrl || "");
+              setShowModal(true);
+            }}
             disabled={disabled}
             className="text-[10px] text-muted-foreground hover:text-foreground underline"
           >
-            Change
+            Edit
           </button>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={disabled}
-          className="inline-flex items-center gap-1 rounded-full border border-dashed border-input px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-secondary hover:text-foreground transition-all"
-        >
-          <Camera className="h-3 w-3" />
-          <span>Upload</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setLinkInput("");
+              setShowModal(true);
+            }}
+            disabled={disabled}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all ${
+              photoTicked
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                : "border-dashed border-input text-muted-foreground hover:bg-secondary hover:text-foreground"
+            }`}
+          >
+            <Camera className="h-3 w-3" />
+            <span>{photoTicked ? "Photo ✓" : "Drive Photo"}</span>
+          </button>
+        </div>
       )}
 
-      {/* Lightbox Modal */}
-      {showModal && photoUrl && (
+      {/* Drive Link Modal */}
+      {showModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 text-left"
+          onClick={() => setShowModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm">Parcel Checkout Photo (Google Drive)</h3>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="rounded-full p-1 text-muted-foreground hover:bg-secondary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-border bg-secondary/40 p-3 flex items-center justify-between gap-3">
+              <div className="text-xs text-muted-foreground">
+                Upload parcel photo to the shared Drive folder, then paste the file link below.
+              </div>
+              <a
+                href={DISPATCH_PHOTO_DRIVE_FOLDER}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1.5 text-[11px] font-bold text-background hover:opacity-90"
+              >
+                <ExternalLink className="h-3 w-3" />
+                <span>Open Drive</span>
+              </a>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold mb-1 text-muted-foreground">
+                Google Drive Photo Link
+              </label>
+              <input
+                type="url"
+                value={linkInput}
+                onChange={(e) => setLinkInput(e.target.value)}
+                placeholder="https://drive.google.com/file/d/..."
+                className="field w-full text-xs font-mono"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              {photoUrl ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpload("");
+                    setShowModal(false);
+                  }}
+                  disabled={disabled}
+                  className="rounded-full border border-destructive/30 px-3 py-1.5 text-xs font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                >
+                  Remove
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="rounded-full border border-input px-4 py-1.5 text-xs font-bold text-muted-foreground hover:bg-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled || !linkInput.trim()}
+                  onClick={() => {
+                    onUpload(linkInput.trim());
+                    setShowModal(false);
+                  }}
+                  className="rounded-full bg-foreground px-4 py-1.5 text-xs font-bold text-background hover:opacity-90 disabled:opacity-50"
+                >
+                  Save Link
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Modal (for legacy base64 photos) */}
+      {showLightbox && isDataImage && photoUrl && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setShowModal(false)}
+          onClick={() => setShowLightbox(false)}
         >
           <div className="relative max-w-2xl max-h-[85vh] overflow-hidden rounded-2xl bg-card p-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <button
-              onClick={() => setShowModal(false)}
+              onClick={() => setShowLightbox(false)}
               className="absolute right-4 top-4 rounded-full bg-background/80 p-1.5 text-foreground hover:bg-background"
             >
               <X className="h-4 w-4" />
@@ -266,6 +364,17 @@ function Dispatches() {
     <AppShell
       title="Dispatch Fulfillment Board"
       subtitle="Operational shipping checklists for B2B client consignments and marketplace dispatches."
+      actions={
+        <a
+          href={DISPATCH_PHOTO_DRIVE_FOLDER}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-full border border-input px-4 py-2 text-xs font-bold text-foreground hover:bg-secondary transition-all"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+          <span>Photos Drive Folder</span>
+        </a>
+      }
     >
       {/* Primary Board Switcher */}
       <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -557,6 +666,7 @@ function Dispatches() {
                       <td className="px-4 py-3 text-center">
                         <PhotoCell
                           photoUrl={group.meta.photo_url}
+                          photoTicked={group.rep.tick_item_photo}
                           onUpload={(url) =>
                             updateField({ invoice_item: group.invoice_item }, "photo_url", url)
                           }
@@ -726,6 +836,7 @@ function Dispatches() {
                       <td className="px-4 py-3 text-center">
                         <PhotoCell
                           photoUrl={order.meta.photo_url}
+                          photoTicked={order.rep.tick_item_photo}
                           onUpload={(url) =>
                             updateField(
                               { order_number: order.order_number, id: order.rep.id },

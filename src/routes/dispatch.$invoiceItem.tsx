@@ -1,10 +1,10 @@
 import { gatedLoad } from "@/lib/gated";
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, useRef } from "react";
+import { useState } from "react";
 import { getInvoiceDispatch, updateDispatch } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
-import { label, fmtDate, fmtQty, parseDispatchMeta, type TxnRow } from "@/lib/txn";
+import { label, fmtDate, fmtQty, parseDispatchMeta, DISPATCH_PHOTO_DRIVE_FOLDER, type TxnRow } from "@/lib/txn";
 import { Camera, ExternalLink, FileText, Image as ImageIcon, X } from "lucide-react";
 
 export const Route = createFileRoute("/dispatch/$invoiceItem")({
@@ -28,7 +28,6 @@ function DispatchDetail() {
   const invoiceItem = rep.invoice_item!;
   const initialMeta = parseDispatchMeta(rep);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
 
   const [dispatchNumber, setDispatchNumber] = useState(rep.dispatch_number || "");
@@ -45,20 +44,7 @@ function DispatchDetail() {
   const [flash, setFlash] = useState<string | null>(null);
 
   const isParts = initialMeta.typology === "print_parts";
-
-  function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        setPhotoUrl(result);
-        setPhoto(true);
-      }
-    };
-    reader.readAsDataURL(file);
-  }
+  const isDataImage = !!photoUrl && photoUrl.startsWith("data:image/");
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -213,53 +199,60 @@ function DispatchDetail() {
             </label>
           </div>
 
-          {/* Photo Upload Section */}
-          <div className="mb-5 rounded-xl border border-border p-4 bg-secondary/30">
-            <div className="flex items-center justify-between">
+          {/* Google Drive Photo Link Section */}
+          <div className="mb-5 rounded-xl border border-border p-4 bg-secondary/30 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <span className="text-xs font-bold text-foreground block">Parcel Checkout Photo</span>
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Camera className="h-3.5 w-3.5" /> Parcel Checkout Photo (Google Drive)
+                </span>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Take or attach photo of the packaged box before dispatch
+                  Upload photo to the shared Drive folder and paste the link below
                 </p>
               </div>
+              <a
+                href={DISPATCH_PHOTO_DRIVE_FOLDER}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-xs font-bold text-background hover:opacity-90 transition-all"
+              >
+                <ExternalLink className="h-3 w-3" />
+                <span>Open Drive Folder</span>
+              </a>
+            </div>
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={handlePhotoUpload}
-                className="hidden"
-              />
+            <input
+              type="url"
+              value={photoUrl || ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                setPhotoUrl(val || null);
+                if (val.trim()) setPhoto(true);
+              }}
+              placeholder="https://drive.google.com/file/d/..."
+              className="field w-full text-xs font-mono"
+            />
 
-              {photoUrl ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowPhotoModal(true)}
-                    className="h-10 w-10 rounded-lg overflow-hidden border border-border hover:border-foreground"
-                  >
-                    <img src={photoUrl} alt="Parcel" className="h-full w-full object-cover" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="text-xs text-muted-foreground hover:text-foreground underline"
-                  >
-                    Change
-                  </button>
-                </div>
-              ) : (
+            {photoUrl ? (
+              isDataImage ? (
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-1.5 rounded-full border border-input px-3.5 py-1.5 text-xs font-bold text-foreground bg-background hover:bg-secondary transition-all"
+                  onClick={() => setShowPhotoModal(true)}
+                  className="inline-flex items-center gap-1.5 text-xs text-primary underline"
                 >
-                  <Camera className="h-3.5 w-3.5" />
-                  Upload Photo
+                  <ImageIcon className="h-3.5 w-3.5" /> Preview attached photo
                 </button>
-              )}
-            </div>
+              ) : (
+                <a
+                  href={photoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-primary underline"
+                >
+                  <ExternalLink className="h-3 w-3" /> View photo in Google Drive
+                </a>
+              )
+            ) : null}
           </div>
 
           {/* Parts File / Link Section (if print parts) */}

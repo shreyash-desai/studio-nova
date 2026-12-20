@@ -217,6 +217,7 @@ function QuickEntry() {
         } else if (soldChannelType === "online") {
           if (!onlineChannelId) return setError("Online Channel* (③) is compulsory.");
           if (!orderNumber.trim()) return setError("ORDER ID* is compulsory for Online sales.");
+          if (!invoiceItem.trim()) return setError("INV* (Invoice Number) is compulsory for Online sales.");
         }
       } else {
         // Print Parts
@@ -437,21 +438,19 @@ function QuickEntry() {
               </Field>
             )}
 
-            {/* Added by (Default = current operator) */}
-            <Field label="Added By (Default / Operator)" required>
-              <select
-                value={addedBy}
-                onChange={(e) => setAddedBy(e.target.value)}
-                className="field w-full font-bold"
-                required
-              >
-                <option value="">Select Operator…</option>
-                {((masters.operators as MasterItem[]) || []).map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
+            {/* Added by (Locked to logged-in operator) */}
+            <Field label="Added By (Operator)" required>
+              <input
+                type="text"
+                value={
+                  masters.operatorName ||
+                  ((masters.operators as MasterItem[]) || []).find((o) => o.id === addedBy)?.name ||
+                  "Current Operator"
+                }
+                disabled
+                readOnly
+                className="field w-full font-bold disabled:opacity-80 disabled:bg-secondary disabled:cursor-not-allowed"
+              />
             </Field>
 
             {/* SOLD or RETURN: Typology selector */}
@@ -681,12 +680,13 @@ function QuickEntry() {
                     />
                   </Field>
 
-                  <Field label="INV (Invoice Number Optional)">
+                  <Field label="INV* (Invoice Number)" required>
                     <input
                       value={invoiceItem}
                       onChange={(e) => setInvoiceItem(e.target.value)}
-                      placeholder="Optional online invoice"
-                      className="field w-full font-mono"
+                      placeholder="INV-00000"
+                      className="field w-full font-mono uppercase"
+                      required
                     />
                   </Field>
                 </div>

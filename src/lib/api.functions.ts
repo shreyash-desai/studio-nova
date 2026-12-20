@@ -267,7 +267,7 @@ export const createEntry = createServerFn({ method: "POST" })
       delivered_by: data.delivered_by || null,
       delivery_ref_no: data.lr_number || data.delivery_ref_no || null,
       dispatch_number: data.dispatch_number || null,
-      added_by: cleanUuid(data.added_by) || cleanUuid(session.data.operatorId),
+      added_by: cleanUuid(session.data.operatorId) || cleanUuid(data.added_by),
     };
     const { data: inserted, error } = await client
       .from("transactions")
@@ -331,7 +331,7 @@ export const createEntries = createServerFn({ method: "POST" })
         delivered_by: d.delivered_by || null,
         delivery_ref_no: d.lr_number || d.delivery_ref_no || null,
         dispatch_number: d.dispatch_number || null,
-        added_by: cleanUuid(d.added_by) || cleanUuid(session.data.operatorId),
+        added_by: cleanUuid(session.data.operatorId) || cleanUuid(d.added_by),
       };
     });
 

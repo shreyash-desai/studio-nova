@@ -67,6 +67,10 @@ export const CONDITIONS = ["Resellable", "Damaged", "Repairable"];
 // The 5 official online marketplace categories
 export const ONLINE_CATEGORIES = ["Amazon", "Pepperfry", "Flipkart", "Claymango", "Website"] as const;
 
+// Shared Google Drive folder for parcel checkout photos
+export const DISPATCH_PHOTO_DRIVE_FOLDER =
+  "https://drive.google.com/drive/folders/1T20CnaDvXsVhAVWK8pyN77yp4LhoaE-6";
+
 export function isOnlineChannel(channelName?: string | null): boolean {
   if (!channelName) return false;
   const clean = channelName.trim().toLowerCase();
