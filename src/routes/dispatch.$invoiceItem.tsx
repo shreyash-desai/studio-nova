@@ -4,8 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { getInvoiceDispatch, updateDispatch } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
-import { label, fmtDate, fmtQty, parseDispatchMeta, DISPATCH_PHOTO_DRIVE_FOLDER, type TxnRow } from "@/lib/txn";
-import { Camera, ExternalLink, FileText, Image as ImageIcon, X } from "lucide-react";
+import { label, fmtDate, fmtQty, parseDispatchMeta, DISPATCH_PHOTO_DRIVE_FOLDER, type DriveFolder, type TxnRow } from "@/lib/txn";
+import { Camera, ExternalLink, FileText, FolderOpen, Image as ImageIcon, X } from "lucide-react";
 
 export const Route = createFileRoute("/dispatch/$invoiceItem")({
   head: () => ({ meta: [{ title: "Dispatch Detail · Studio Nova" }] }),
@@ -20,7 +20,10 @@ export const Route = createFileRoute("/dispatch/$invoiceItem")({
 });
 
 function DispatchDetail() {
-  const { rows } = Route.useLoaderData() as { rows: TxnRow[] };
+  const { rows, driveFolders = [] } = Route.useLoaderData() as {
+    rows: TxnRow[];
+    driveFolders?: DriveFolder[];
+  };
   const router = useRouter();
   const save = useServerFn(updateDispatch);
 
@@ -201,24 +204,32 @@ function DispatchDetail() {
 
           {/* Google Drive Photo Link Section */}
           <div className="mb-5 rounded-xl border border-border p-4 bg-secondary/30 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                  <Camera className="h-3.5 w-3.5" /> Parcel Checkout Photo (Google Drive)
-                </span>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Upload photo to the shared Drive folder and paste the link below
-                </p>
-              </div>
-              <a
-                href={DISPATCH_PHOTO_DRIVE_FOLDER}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-xs font-bold text-background hover:opacity-90 transition-all"
-              >
-                <ExternalLink className="h-3 w-3" />
-                <span>Open Drive Folder</span>
-              </a>
+            <div>
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <Camera className="h-3.5 w-3.5" /> Parcel Checkout Photo (Google Drive)
+              </span>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Open a Drive folder to upload, then paste the photo link below
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(driveFolders.length
+                ? driveFolders
+                : [{ id: "default", name: "Dispatch Parcel Photos", url: DISPATCH_PHOTO_DRIVE_FOLDER }]
+              ).map((folder) => (
+                <a
+                  key={folder.id}
+                  href={folder.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3 py-1.5 text-[11px] font-bold text-background hover:opacity-90 transition-all"
+                >
+                  <FolderOpen className="h-3 w-3" />
+                  <span>{folder.name}</span>
+                  <ExternalLink className="h-3 w-3 opacity-80" />
+                </a>
+              ))}
             </div>
 
             <input

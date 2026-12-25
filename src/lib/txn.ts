@@ -71,6 +71,20 @@ export const ONLINE_CATEGORIES = ["Amazon", "Pepperfry", "Flipkart", "Claymango"
 export const DISPATCH_PHOTO_DRIVE_FOLDER =
   "https://drive.google.com/drive/folders/1T20CnaDvXsVhAVWK8pyN77yp4LhoaE-6";
 
+export type DriveFolder = {
+  id: string;
+  name: string;
+  url: string;
+};
+
+export const DEFAULT_DRIVE_FOLDERS: DriveFolder[] = [
+  {
+    id: "default-dispatch-photos",
+    name: "Dispatch Parcel Photos",
+    url: DISPATCH_PHOTO_DRIVE_FOLDER,
+  },
+];
+
 export function isOnlineChannel(channelName?: string | null): boolean {
   if (!channelName) return false;
   const clean = channelName.trim().toLowerCase();

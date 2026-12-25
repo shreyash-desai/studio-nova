@@ -2,9 +2,9 @@ import { gatedLoad } from "@/lib/gated";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, useMemo } from "react";
-import { getMasters, saveMaster, deleteMaster, updateAdminPassword, updateOperatorPassword } from "@/lib/api.functions";
+import { getMasters, saveMaster, deleteMaster, updateAdminPassword, updateOperatorPassword, saveDriveFolder, deleteDriveFolder } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
-import { ShieldCheck, Lock, Trash2, Edit2, Plus, Search, CheckCircle, AlertTriangle } from "lucide-react";
+import { ShieldCheck, Lock, Trash2, Edit2, Plus, Search, CheckCircle, AlertTriangle, ExternalLink } from "lucide-react";
 
 export const Route = createFileRoute("/masters")({
   head: () => ({
@@ -32,7 +32,8 @@ type TableKey =
   | "consumables"
   | "printPartCategories"
   | "deliveryPartners"
-  | "paymentChannels";
+  | "paymentChannels"
+  | "driveFolders";
 
 const TABS: { key: TableKey; label: string; number: string; dbTable: string }[] = [
   { key: "products", label: "Lamps", number: "①", dbTable: "products" },
@@ -44,6 +45,7 @@ const TABS: { key: TableKey; label: string; number: string; dbTable: string }[] 
   { key: "printPartCategories", label: "Print Parts (3D)", number: "⑦", dbTable: "print_part_categories" },
   { key: "deliveryPartners", label: "Delivery Partners", number: "⑧", dbTable: "delivery_partners" },
   { key: "paymentChannels", label: "Payment Channels", number: "⑨", dbTable: "payment_channels" },
+  { key: "driveFolders", label: "Drive Links", number: "⑩", dbTable: "drive_folders" },
 ];
 
 type Row = Record<string, unknown> & { id: string; name: string; active?: boolean };
@@ -53,6 +55,8 @@ function Masters() {
   const router = useRouter();
   const save = useServerFn(saveMaster);
   const remove = useServerFn(deleteMaster);
+  const saveDrive = useServerFn(saveDriveFolder);
+  const removeDrive = useServerFn(deleteDriveFolder);
   const changePassword = useServerFn(updateAdminPassword);
 
   const [tab, setTab] = useState<TableKey>("products");
@@ -66,6 +70,7 @@ function Masters() {
   const [size, setSize] = useState("");
   const [defaultUnit, setDefaultUnit] = useState("pcs");
   const [role, setRole] = useState("Staff");
+  const [driveUrl, setDriveUrl] = useState("");
 
   // Password Management Menu State (in Operators section)
   const [showPasswordMenu, setShowPasswordMenu] = useState(false);
@@ -128,6 +133,7 @@ function Masters() {
     setSize("");
     setDefaultUnit("pcs");
     setRole("Staff");
+    setDriveUrl("");
     setEditId(null);
     setError(null);
   }
@@ -138,6 +144,22 @@ function Masters() {
     setSuccess(null);
 
     if (!name.trim()) return setError("Name is required.");
+
+    if (tab === "driveFolders") {
+      if (!driveUrl.trim()) return setError("Google Drive folder URL is required.");
+      setBusy(true);
+      try {
+        await saveDrive({ data: { id: editId, name: name.trim(), url: driveUrl.trim() } });
+        setSuccess(`${editId ? "Updated" : "Added"} "${name.trim()}" successfully.`);
+        resetForm();
+        router.invalidate();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not save Drive folder.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
 
     const dbTable = currentTabDef.dbTable;
     if (!dbTable) return;
@@ -181,6 +203,8 @@ function Masters() {
       setDefaultUnit(((row as any).default_unit as string) || "pcs");
     } else if (tab === "operators") {
       setRole(((row as any).role as string) || "Staff");
+    } else if (tab === "driveFolders") {
+      setDriveUrl(((row as any).url as string) || "");
     }
   }
 
@@ -196,6 +220,18 @@ function Masters() {
 
     setError(null);
     setSuccess(null);
+
+    if (tab === "driveFolders") {
+      try {
+        await removeDrive({ data: { id: row.id } });
+        setSuccess(`Deleted "${row.name}" successfully.`);
+        if (editId === row.id) resetForm();
+        router.invalidate();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not delete Drive folder.");
+      }
+      return;
+    }
 
     const dbTable = currentTabDef.dbTable;
     if (!dbTable) return;
@@ -530,6 +566,8 @@ function Masters() {
                       ? "Delhivery"
                       : tab === "paymentChannels"
                       ? "UPI / GPay"
+                      : tab === "driveFolders"
+                      ? "Dispatch Parcel Photos"
                       : "New Item"
                   }`}
                   className="field w-full"
@@ -601,6 +639,22 @@ function Masters() {
                 </div>
               ) : null}
 
+              {tab === "driveFolders" ? (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1 text-muted-foreground">
+                    Google Drive Folder URL *
+                  </label>
+                  <input
+                    type="url"
+                    value={driveUrl}
+                    onChange={(e) => setDriveUrl(e.target.value)}
+                    placeholder="https://drive.google.com/drive/folders/..."
+                    className="field w-full text-xs font-mono"
+                    required
+                  />
+                </div>
+              ) : null}
+
               <div>
                 <button
                   type="submit"
@@ -649,6 +703,9 @@ function Masters() {
                   {tab === "operators" ? (
                     <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">Role</th>
                   ) : null}
+                  {tab === "driveFolders" ? (
+                    <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">Drive Link</th>
+                  ) : null}
                   <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-right">Actions</th>
                 </tr>
               </thead>
@@ -694,6 +751,20 @@ function Masters() {
                           >
                             {String((row as any).role ?? "Staff")}
                           </span>
+                        </td>
+                      ) : null}
+
+                      {tab === "driveFolders" ? (
+                        <td className="px-4 py-3">
+                          <a
+                            href={String((row as any).url ?? "#")}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-input px-3 py-1 text-xs font-semibold text-primary hover:bg-secondary transition-all"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            <span>Open Drive Folder</span>
+                          </a>
                         </td>
                       ) : null}
 

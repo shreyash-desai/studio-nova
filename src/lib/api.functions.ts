@@ -207,6 +207,9 @@ export const getMasters = createServerFn({ method: "GET" }).handler(async () => 
     paymentChannels = payNames.map((name, i) => ({ id: `payment-channel-default-${i}`, name, active: true }));
   }
 
+  const { getStoredDriveFolders } = await import("./ledger.server");
+  const driveFolders = await getStoredDriveFolders();
+
   return {
     products,
     materials: materials.map((m:any) => ({ ...m, unit: m.default_unit })),
@@ -218,6 +221,7 @@ export const getMasters = createServerFn({ method: "GET" }).handler(async () => 
     printPartCategories,
     deliveryPartners,
     paymentChannels,
+    driveFolders,
     operatorId: session.data.operatorId,
     operatorName: session.data.operatorName,
     operatorRole: session.data.operatorRole,
@@ -459,19 +463,22 @@ export const getInvoiceDispatch = createServerFn({ method: "GET" })
   .validator((data: { invoice_item: string }) => data)
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
-    const { TXN_SELECT, hydrateTxnRows } = await import("./ledger.server");
+    const { TXN_SELECT, hydrateTxnRows, getStoredDriveFolders } = await import("./ledger.server");
     await requireUnlocked();
     const client = await db();
-    const { data: rows, error } = await client
-      .from("transactions")
-      .select(TXN_SELECT)
-      .eq("type", "sold")
-      .eq("voided", false)
-      .eq("invoice_item", data.invoice_item)
-      .order("created_at", { ascending: true });
+    const [{ data: rows, error }, driveFolders] = await Promise.all([
+      client
+        .from("transactions")
+        .select(TXN_SELECT)
+        .eq("type", "sold")
+        .eq("voided", false)
+        .eq("invoice_item", data.invoice_item)
+        .order("created_at", { ascending: true }),
+      getStoredDriveFolders(),
+    ]);
     if (error) throw new Error(error.message);
     if (!rows || rows.length === 0) throw new Error(`Invoice "${data.invoice_item}" not found`);
-    return { rows: hydrateTxnRows(rows as import("./txn").TxnRow[]) };
+    return { rows: hydrateTxnRows(rows as import("./txn").TxnRow[]), driveFolders };
   });
 
 export const reverseEntry = createServerFn({ method: "POST" })
@@ -685,18 +692,62 @@ export const deleteMaster = createServerFn({ method: "POST" })
 
 export const getDispatches = createServerFn({ method: "GET" }).handler(async () => {
   const { requireUnlocked, db } = await import("./gate.server");
-  const { TXN_SELECT, hydrateTxnRows } = await import("./ledger.server");
+  const { TXN_SELECT, hydrateTxnRows, getStoredDriveFolders } = await import("./ledger.server");
   await requireUnlocked();
   const client = await db();
-  const { data: rows, error } = await client
-    .from("transactions")
-    .select(TXN_SELECT)
-    .eq("type", "sold")
-    .eq("voided", false)
-    .order("occurred_on", { ascending: false })
-    .order("created_at", { ascending: false });
+  const [{ data: rows, error }, driveFolders] = await Promise.all([
+    client
+      .from("transactions")
+      .select(TXN_SELECT)
+      .eq("type", "sold")
+      .eq("voided", false)
+      .order("occurred_on", { ascending: false })
+      .order("created_at", { ascending: false }),
+    getStoredDriveFolders(),
+  ]);
 
   if (error) throw new Error(error.message);
 
-  return { rows: hydrateTxnRows((rows ?? []) as import("./txn").TxnRow[]) };
+  return { rows: hydrateTxnRows((rows ?? []) as import("./txn").TxnRow[]), driveFolders };
 });
+
+export const saveDriveFolder = createServerFn({ method: "POST" })
+  .validator((data: { id?: string | null; name: string; url: string }) => data)
+  .handler(async ({ data }) => {
+    const { requireUnlocked } = await import("./gate.server");
+    const { getStoredDriveFolders, saveStoredDriveFolders, logAudit } = await import("./ledger.server");
+    const session = await requireUnlocked();
+    const name = data.name.trim();
+    const url = data.url.trim();
+    if (!name) throw new Error("Folder name is required.");
+    if (!url || !/^https?:\/\//i.test(url)) throw new Error("A valid http(s) Google Drive URL is required.");
+
+    const existing = await getStoredDriveFolders();
+    const next = data.id
+      ? existing.map((f) => (f.id === data.id ? { ...f, name, url } : f))
+      : [...existing, { id: `drive-${Date.now()}`, name, url }];
+
+    await saveStoredDriveFolders(next);
+    await logAudit(data.id ? "update" : "create", "drive_folder", data.id || null, {
+      name,
+      url,
+      by: session.data.operatorName,
+    });
+    return { ok: true as const, folders: next };
+  });
+
+export const deleteDriveFolder = createServerFn({ method: "POST" })
+  .validator((data: { id: string }) => data)
+  .handler(async ({ data }) => {
+    const { requireUnlocked } = await import("./gate.server");
+    const { getStoredDriveFolders, saveStoredDriveFolders, logAudit } = await import("./ledger.server");
+    const session = await requireUnlocked();
+    if (session.data.operatorRole?.toLowerCase() !== "admin") {
+      throw new Error("Only an Admin has the power to delete Drive folders.");
+    }
+    const existing = await getStoredDriveFolders();
+    const next = existing.filter((f) => f.id !== data.id);
+    await saveStoredDriveFolders(next);
+    await logAudit("delete", "drive_folder", data.id, { by: session.data.operatorName });
+    return { ok: true as const, folders: next };
+  });

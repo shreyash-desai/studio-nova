@@ -1,5 +1,5 @@
 import { db } from "./gate.server";
-import { parseDispatchMeta, type TxnRow } from "./txn";
+import { DEFAULT_DRIVE_FOLDERS, parseDispatchMeta, type DriveFolder, type TxnRow } from "./txn";
 
 export const TXN_SELECT =
   "id, ref, type, occurred_on, qty, unit, unit_price, order_number, order_date, condition, notes, reason, reversal_of, edited, voided, created_at, invoice_item, delivered_by, delivery_ref_no, dispatch_number, tick_item_photo, tick_send_tracking, tick_send_invoice, added_by, product:products(id,name,sku), material:materials(id,name), channel:channels(id,name), customer:customers(id,name), operator:operators!transactions_added_by_fkey(id,name)";
@@ -100,6 +100,41 @@ export function hydrateTxnRows(rows: TxnRow[]) {
       parts_file_confirmed: meta.parts_file_confirmed,
     };
   });
+}
+
+export async function getStoredDriveFolders(): Promise<DriveFolder[]> {
+  try {
+    const client = await db();
+    const { data } = await client
+      .from("audit_log")
+      .select("detail")
+      .eq("action", "drive_folders_set")
+      .eq("entity", "system")
+      .eq("entity_id", "drive_folders")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    const folders = (data?.[0]?.detail as Record<string, unknown> | null)?.["folders"];
+    if (Array.isArray(folders)) {
+      return folders.filter(
+        (f): f is DriveFolder =>
+          !!f && typeof f === "object" && typeof (f as any).id === "string" && typeof (f as any).name === "string" && typeof (f as any).url === "string",
+      );
+    }
+  } catch {
+    // ignore and use default
+  }
+  return DEFAULT_DRIVE_FOLDERS;
+}
+
+export async function saveStoredDriveFolders(folders: DriveFolder[]): Promise<void> {
+  const client = await db();
+  const { error } = await client.from("audit_log").insert({
+    action: "drive_folders_set",
+    entity: "system",
+    entity_id: "drive_folders",
+    detail: { folders } as never,
+  });
+  if (error) throw new Error(error.message);
 }
 
 export async function fetchRange(start: string, end: string) {

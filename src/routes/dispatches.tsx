@@ -4,8 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { getDispatches, updateDispatch } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
-import { fmtDate, fmtQty, label, isOnlineChannel, parseDispatchMeta, DISPATCH_PHOTO_DRIVE_FOLDER, type TxnRow } from "@/lib/txn";
-import { Camera, Check, ExternalLink, FileText, Image as ImageIcon, X } from "lucide-react";
+import { fmtDate, fmtQty, label, isOnlineChannel, parseDispatchMeta, DISPATCH_PHOTO_DRIVE_FOLDER, type DriveFolder, type TxnRow } from "@/lib/txn";
+import { Camera, Check, ExternalLink, FileText, FolderOpen, Image as ImageIcon, X } from "lucide-react";
 
 export const Route = createFileRoute("/dispatches")({
   head: () => ({
@@ -97,12 +97,16 @@ function groupOnlineOrders(rows: TxnRow[]): OnlineOrderGroup[] {
 function PhotoCell({
   photoUrl,
   photoTicked,
+  driveFolders,
   onUpload,
+  onMarkUploaded,
   disabled,
 }: {
   photoUrl?: string | null;
   photoTicked?: boolean;
+  driveFolders: DriveFolder[];
   onUpload: (url: string) => void;
+  onMarkUploaded: () => void;
   disabled?: boolean;
 }) {
   const [showModal, setShowModal] = useState(false);
@@ -164,7 +168,7 @@ function PhotoCell({
             }`}
           >
             <Camera className="h-3 w-3" />
-            <span>{photoTicked ? "Photo ✓" : "Drive Photo"}</span>
+            <span>{photoTicked ? "Uploaded ✓" : "Upload / Drive"}</span>
           </button>
         </div>
       )}
@@ -190,24 +194,30 @@ function PhotoCell({
               </button>
             </div>
 
-            <div className="rounded-xl border border-border bg-secondary/40 p-3 flex items-center justify-between gap-3">
+            <div className="rounded-xl border border-border bg-secondary/40 p-3 space-y-2.5">
               <div className="text-xs text-muted-foreground">
-                Upload parcel photo to the shared Drive folder, then paste the file link below.
+                1. Open a Google Drive folder below to upload the parcel photo:
               </div>
-              <a
-                href={DISPATCH_PHOTO_DRIVE_FOLDER}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="shrink-0 inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1.5 text-[11px] font-bold text-background hover:opacity-90"
-              >
-                <ExternalLink className="h-3 w-3" />
-                <span>Open Drive</span>
-              </a>
+              <div className="flex flex-wrap gap-1.5">
+                {(driveFolders.length ? driveFolders : [{ id: "default", name: "Dispatch Parcel Photos", url: DISPATCH_PHOTO_DRIVE_FOLDER }]).map((f) => (
+                  <a
+                    key={f.id}
+                    href={f.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3 py-1.5 text-[11px] font-bold text-background hover:opacity-90 transition-all"
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                    <span>{f.name}</span>
+                    <ExternalLink className="h-3 w-3 opacity-80" />
+                  </a>
+                ))}
+              </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold mb-1 text-muted-foreground">
-                Google Drive Photo Link
+                2. Paste Drive Photo Link (optional if marked uploaded)
               </label>
               <input
                 type="url"
@@ -218,22 +228,34 @@ function PhotoCell({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1">
-              {photoUrl ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpload("");
-                    setShowModal(false);
-                  }}
-                  disabled={disabled}
-                  className="rounded-full border border-destructive/30 px-3 py-1.5 text-xs font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                >
-                  Remove
-                </button>
-              ) : (
-                <span />
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-2">
+                {photoUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpload("");
+                      setShowModal(false);
+                    }}
+                    disabled={disabled}
+                    className="rounded-full border border-destructive/30 px-3 py-1.5 text-xs font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                  >
+                    Remove
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMarkUploaded();
+                      setShowModal(false);
+                    }}
+                    disabled={disabled}
+                    className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
+                  >
+                    Mark Uploaded in Drive ✓
+                  </button>
+                )}
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -284,7 +306,10 @@ function PhotoCell({
 }
 
 function Dispatches() {
-  const { rows } = Route.useLoaderData() as { rows: TxnRow[] };
+  const { rows, driveFolders = [] } = Route.useLoaderData() as {
+    rows: TxnRow[];
+    driveFolders?: DriveFolder[];
+  };
   const router = useRouter();
   const save = useServerFn(updateDispatch);
 
@@ -456,6 +481,35 @@ function Dispatches() {
             All
           </button>
         </div>
+      </div>
+
+      {/* Google Drive Folders Bar (always visible so team can open or upload) */}
+      <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 shadow-xs">
+        <span className="flex items-center gap-1.5 text-xs font-bold text-foreground mr-1">
+          <FolderOpen className="h-4 w-4 text-primary" />
+          Google Drive Folders:
+        </span>
+        {(driveFolders.length
+          ? driveFolders
+          : [{ id: "default", name: "Dispatch Parcel Photos", url: DISPATCH_PHOTO_DRIVE_FOLDER }]
+        ).map((folder) => (
+          <a
+            key={folder.id}
+            href={folder.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-input bg-secondary/50 px-3 py-1 text-xs font-semibold text-foreground hover:bg-foreground hover:text-background transition-all"
+          >
+            <span>{folder.name}</span>
+            <ExternalLink className="h-3 w-3 opacity-75" />
+          </a>
+        ))}
+        <Link
+          to="/masters"
+          className="ml-auto text-xs font-semibold text-muted-foreground hover:text-foreground underline"
+        >
+          + Manage Drive Links in Masters
+        </Link>
       </div>
 
       {/* Online Category Filter Pills (Board 2) */}
@@ -667,8 +721,12 @@ function Dispatches() {
                         <PhotoCell
                           photoUrl={group.meta.photo_url}
                           photoTicked={group.rep.tick_item_photo}
+                          driveFolders={driveFolders}
                           onUpload={(url) =>
                             updateField({ invoice_item: group.invoice_item }, "photo_url", url)
+                          }
+                          onMarkUploaded={() =>
+                            updateField({ invoice_item: group.invoice_item }, "tick_item_photo", true)
                           }
                           disabled={saving}
                         />
@@ -837,11 +895,19 @@ function Dispatches() {
                         <PhotoCell
                           photoUrl={order.meta.photo_url}
                           photoTicked={order.rep.tick_item_photo}
+                          driveFolders={driveFolders}
                           onUpload={(url) =>
                             updateField(
                               { order_number: order.order_number, id: order.rep.id },
                               "photo_url",
                               url,
+                            )
+                          }
+                          onMarkUploaded={() =>
+                            updateField(
+                              { order_number: order.order_number, id: order.rep.id },
+                              "tick_item_photo",
+                              true,
                             )
                           }
                           disabled={saving}
