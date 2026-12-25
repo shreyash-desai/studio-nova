@@ -994,10 +994,30 @@ function Dispatches() {
               </button>
             </div>
 
-            <p className="text-xs text-muted-foreground mb-4">
-              Attach the CAD model, slicing file, or cloud link (Google Drive / Dropbox) for invoice{" "}
+            <p className="text-xs text-muted-foreground mb-3">
+              Upload or link the CAD model, slicing file, or reference photo for invoice{" "}
               <strong>{partsModalGroup.invoice_item}</strong>.
             </p>
+
+            {(() => {
+              const partsFolder = driveFolders.find((f) =>
+                f.name.toLowerCase().includes("print part"),
+              );
+              return partsFolder ? (
+                <div className="mb-4">
+                  <a
+                    href={partsFolder.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 transition-all"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    <span>Open {partsFolder.name}</span>
+                    <ExternalLink className="h-3 w-3 opacity-80" />
+                  </a>
+                </div>
+              ) : null;
+            })()}
 
             <div className="space-y-4">
               <div>

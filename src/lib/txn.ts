@@ -79,9 +79,39 @@ export type DriveFolder = {
 
 export const DEFAULT_DRIVE_FOLDERS: DriveFolder[] = [
   {
-    id: "default-dispatch-photos",
+    id: "drive-dispatch-parcel-photos",
     name: "Dispatch Parcel Photos",
-    url: DISPATCH_PHOTO_DRIVE_FOLDER,
+    url: "https://drive.google.com/drive/folders/1Op_fFFQ28KLs75dnKHlLz5Z9VFdkEf0e",
+  },
+  {
+    id: "drive-b2b-dispatch-photos",
+    name: "B2B & Other Dispatch Photos",
+    url: "https://drive.google.com/drive/folders/1QQWguyHp83oqR6VZQLp84qMhQU_RKtyc",
+  },
+  {
+    id: "drive-online-dispatch-photos",
+    name: "Online Marketplace Dispatch Photo",
+    url: "https://drive.google.com/drive/folders/1v089sM2i4yubaHU0aRSFCsUXtncHqhrl",
+  },
+  {
+    id: "drive-3d-print-parts",
+    name: "3D Print Parts Files",
+    url: "https://drive.google.com/drive/folders/1dkIdmc4rUf-ikVY0BpfLv_hTWk86P-bK",
+  },
+  {
+    id: "drive-b2b-invoices-lr",
+    name: "B2B Invoices & LR Receipts",
+    url: "https://drive.google.com/drive/folders/1rqeZqHL6ptUuxlDrwqy2glMF2HNtSZ82",
+  },
+  {
+    id: "drive-return-damaged-photos",
+    name: "Return & Damaged Item Photos",
+    url: "https://drive.google.com/drive/folders/1ytb2P4H0i8hL2985cA8QKiHmpRlwmaBO",
+  },
+  {
+    id: "drive-raw-material-bills",
+    name: "Raw Material & Stock Bills",
+    url: "https://drive.google.com/drive/folders/1CfUoYdNNEvefFaBEW4tkMYEKZb-IQitS",
   },
 ];
 
