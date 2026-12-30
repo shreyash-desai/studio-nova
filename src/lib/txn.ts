@@ -74,12 +74,36 @@ export type DriveFolder = {
 };
 
 export const DEFAULT_DRIVE_FOLDERS: DriveFolder[] = [
-  { id: "print-part-default-0", name: "Custom 3D Parts", url: "" },
-  { id: "print-part-default-1", name: "Lithophanes", url: "" },
-  { id: "print-part-default-2", name: "Lamp Base & Bracket Mounts", url: "" },
-  { id: "print-part-default-3", name: "Architectural Scale Models", url: "" },
-  { id: "print-part-default-4", name: "Industrial Prototyping Parts", url: "" },
-  { id: "print-part-default-5", name: "Replacement Mechanical Components", url: "" },
+  {
+    id: "print-part-default-0",
+    name: "Custom 3D Parts",
+    url: "https://drive.google.com/drive/folders/1qsn-EafXAocsohuRp3QTqyq0l_nPFIzv",
+  },
+  {
+    id: "print-part-default-1",
+    name: "Lithophanes",
+    url: "https://drive.google.com/drive/folders/1tDoU-8kZe1ec6FB7_u3XciIByiXjzc8y",
+  },
+  {
+    id: "print-part-default-2",
+    name: "Lamp Base & Bracket Mounts",
+    url: "https://drive.google.com/drive/folders/1G-pqJaubabWeBbmba1ecvkufWJ_5bJMv",
+  },
+  {
+    id: "print-part-default-3",
+    name: "Architectural Scale Models",
+    url: "https://drive.google.com/drive/folders/16t97WiblsWkU3ri2YDXHM56Bh40-hZkf",
+  },
+  {
+    id: "print-part-default-4",
+    name: "Industrial Prototyping Parts",
+    url: "https://drive.google.com/drive/folders/1-DAI9_pH8Hp9up3tPiYDhwRQ--SvKyy2",
+  },
+  {
+    id: "print-part-default-5",
+    name: "Replacement Mechanical Components",
+    url: "https://drive.google.com/drive/folders/1ETi92auE7TF8D9b7GALzLUOGZaMnnoAn",
+  },
 ];
 
 export function isOnlineChannel(channelName?: string | null): boolean {
