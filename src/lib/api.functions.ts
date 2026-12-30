@@ -755,7 +755,7 @@ export const saveDriveFolder = createServerFn({ method: "POST" })
     const name = data.name.trim();
     const url = data.url.trim();
     if (!name) throw new Error("Folder name is required.");
-    if (!url || !/^https?:\/\//i.test(url)) throw new Error("A valid http(s) Google Drive URL is required.");
+    if (url && !/^https?:\/\//i.test(url)) throw new Error("A valid http(s) Google Drive URL is required.");
 
     const existing = await getStoredDriveFolders();
     const next = data.id

@@ -146,7 +146,6 @@ function Masters() {
     if (!name.trim()) return setError("Name is required.");
 
     if (tab === "driveFolders") {
-      if (!driveUrl.trim()) return setError("Google Drive folder URL is required.");
       setBusy(true);
       try {
         await saveDrive({ data: { id: editId, name: name.trim(), url: driveUrl.trim() } });
@@ -571,7 +570,7 @@ function Masters() {
                       : tab === "paymentChannels"
                       ? "UPI / GPay"
                       : tab === "driveFolders"
-                      ? "Dispatch Parcel Photos"
+                      ? "Custom 3D Parts"
                       : "New Item"
                   }`}
                   className="field w-full"
@@ -646,7 +645,7 @@ function Masters() {
               {tab === "driveFolders" || tab === "printPartCategories" ? (
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold mb-1 text-muted-foreground">
-                    Google Drive Folder URL {tab === "driveFolders" ? "*" : "(Optional)"}
+                    Google Drive Folder URL (Optional)
                   </label>
                   <input
                     type="url"
@@ -654,7 +653,6 @@ function Masters() {
                     onChange={(e) => setDriveUrl(e.target.value)}
                     placeholder="https://drive.google.com/drive/folders/..."
                     className="field w-full text-xs font-mono"
-                    required={tab === "driveFolders"}
                   />
                 </div>
               ) : null}

@@ -755,37 +755,21 @@ function QuickEntry() {
 
                   {/* 3D Print Parts Google Drive Links & File Attachment */}
                   <div className="rounded-xl border border-purple-500/25 bg-purple-500/5 p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-bold text-purple-700 dark:text-purple-400 flex items-center gap-1.5">
-                          <FolderOpen className="h-3.5 w-3.5" /> 3D Print Parts Google Drive Folders
-                        </span>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">
-                          Open the category folder in Google Drive to upload STL/3MF/reference files, then paste the link below.
-                        </p>
-                      </div>
-                      <a
-                        href={
-                          printPartsList.find((p) => p.id === lines[0]?.itemId)?.drive_url ||
-                          (masters.driveFolders || []).find((f: any) =>
-                            String(f.name || "").toLowerCase().includes("print part"),
-                          )?.url ||
-                          "https://drive.google.com/drive/folders/1dkIdmc4rUf-ikVY0BpfLv_hTWk86P-bK"
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 transition-all"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        <span>Open 3D Print Parts Drive</span>
-                      </a>
+                    <div>
+                      <span className="text-xs font-bold text-purple-700 dark:text-purple-400 flex items-center gap-1.5">
+                        <FolderOpen className="h-3.5 w-3.5" /> 3D Print Parts Google Drive Folders
+                      </span>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        Open the category folder in Google Drive to upload STL/3MF/reference files, then paste the link below.
+                      </p>
                     </div>
 
-                    {printPartsList.some((p) => p.drive_url) ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {printPartsList
-                          .filter((p) => p.drive_url)
-                          .map((p) => (
+                    {(() => {
+                      const driveLinks = (masters.driveFolders || []).filter((f: any) => f.url);
+                      const partLinks = printPartsList.filter((p) => p.drive_url);
+                      return driveLinks.length || partLinks.length ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {partLinks.map((p) => (
                             <a
                               key={p.id}
                               href={p.drive_url!}
@@ -797,8 +781,23 @@ function QuickEntry() {
                               <ExternalLink className="h-2.5 w-2.5" />
                             </a>
                           ))}
-                      </div>
-                    ) : null}
+                          {driveLinks
+                            .filter((d: any) => !partLinks.some((p) => p.name.toLowerCase() === String(d.name).toLowerCase()))
+                            .map((d: any) => (
+                              <a
+                                key={d.id}
+                                href={d.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-full border border-purple-500/30 bg-background px-2.5 py-1 text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-500/10"
+                              >
+                                <span>{d.name}</span>
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
+                            ))}
+                        </div>
+                      ) : null;
+                    })()}
 
                     <Field label="3D Print Parts File / Drive Link (Optional)">
                       <input
