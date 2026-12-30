@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { getMasters, createEntries } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
 import { TYPES, TYPE_LABEL, TYPE_SWATCH, CONDITIONS, todayISO, ONLINE_CATEGORIES } from "@/lib/txn";
-import { Plus, Trash2, CheckCircle, AlertTriangle, RotateCcw } from "lucide-react";
+import { Plus, Trash2, CheckCircle, AlertTriangle, RotateCcw, ExternalLink, FolderOpen } from "lucide-react";
 
 export const Route = createFileRoute("/entry")({
   head: () => ({
@@ -24,7 +24,7 @@ export const Route = createFileRoute("/entry")({
   component: QuickEntry,
 });
 
-type MasterItem = { id: string; name: string; default_unit?: string; unit?: string };
+type MasterItem = { id: string; name: string; default_unit?: string; unit?: string; drive_url?: string | null };
 
 type EntryLine = {
   _key: string;
@@ -89,6 +89,8 @@ function QuickEntry() {
 
   // Return specific
   const [condition, setCondition] = useState(CONDITIONS[0]!);
+  // 3D Print Parts file/Drive link
+  const [partsFileUrl, setPartsFileUrl] = useState("");
 
   // Items List
   const [lines, setLines] = useState<EntryLine[]>([
@@ -303,6 +305,7 @@ function QuickEntry() {
             delivered_by: resolvedDeliveredBy,
             payment_channel_id: paymentChannelId || null,
             paid_by: resolvedPaidBy,
+            parts_file_url: typology === "print_parts" && partsFileUrl.trim() ? partsFileUrl.trim() : null,
             condition: type === "return" ? condition : null,
           });
         }
@@ -340,6 +343,7 @@ function QuickEntry() {
           delivered_by: resolvedDeliveredBy,
           payment_channel_id: paymentChannelId || null,
           paid_by: resolvedPaidBy,
+          parts_file_url: typology === "print_parts" && partsFileUrl.trim() ? partsFileUrl.trim() : null,
           condition: type === "return" ? condition : null,
         });
       }
@@ -694,58 +698,118 @@ function QuickEntry() {
 
               {/* CASE 4: Typology = Print Parts (Always B2B) */}
               {typology === "print_parts" && (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label="B2B Customer* (④)" required>
-                    <select
-                      value={customerId}
-                      onChange={(e) => setCustomerId(e.target.value)}
-                      className="field w-full font-medium"
-                      required
-                    >
-                      <option value="">Select B2B Customer…</option>
-                      {customersList.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
+                <div className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Field label="B2B Customer* (④)" required>
+                      <select
+                        value={customerId}
+                        onChange={(e) => setCustomerId(e.target.value)}
+                        className="field w-full font-medium"
+                        required
+                      >
+                        <option value="">Select B2B Customer…</option>
+                        {customersList.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
 
-                  <Field label="LR* (Logistics Receipt)" required>
-                    <input
-                      value={lrNumber}
-                      onChange={(e) => setLrNumber(e.target.value)}
-                      placeholder="LR-00000"
-                      className="field w-full font-mono uppercase"
-                      required
-                    />
-                  </Field>
+                    <Field label="LR* (Logistics Receipt)" required>
+                      <input
+                        value={lrNumber}
+                        onChange={(e) => setLrNumber(e.target.value)}
+                        placeholder="LR-00000"
+                        className="field w-full font-mono uppercase"
+                        required
+                      />
+                    </Field>
 
-                  <Field label="INV* (Invoice Number)" required>
-                    <input
-                      value={invoiceItem}
-                      onChange={(e) => setInvoiceItem(e.target.value)}
-                      placeholder="INV-00000"
-                      className="field w-full font-mono uppercase"
-                      required
-                    />
-                  </Field>
+                    <Field label="INV* (Invoice Number)" required>
+                      <input
+                        value={invoiceItem}
+                        onChange={(e) => setInvoiceItem(e.target.value)}
+                        placeholder="INV-00000"
+                        className="field w-full font-mono uppercase"
+                        required
+                      />
+                    </Field>
 
-                  <Field label="Delivered By* (⑧)" required>
-                    <select
-                      value={deliveryPartnerId}
-                      onChange={(e) => setDeliveryPartnerId(e.target.value)}
-                      className="field w-full font-medium"
-                      required
-                    >
-                      <option value="">Select Partner…</option>
-                      {deliveryPartnersList.map((dp) => (
-                        <option key={dp.id} value={dp.id}>
-                          {dp.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
+                    <Field label="Delivered By* (⑧)" required>
+                      <select
+                        value={deliveryPartnerId}
+                        onChange={(e) => setDeliveryPartnerId(e.target.value)}
+                        className="field w-full font-medium"
+                        required
+                      >
+                        <option value="">Select Partner…</option>
+                        {deliveryPartnersList.map((dp) => (
+                          <option key={dp.id} value={dp.id}>
+                            {dp.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
+
+                  {/* 3D Print Parts Google Drive Links & File Attachment */}
+                  <div className="rounded-xl border border-purple-500/25 bg-purple-500/5 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-bold text-purple-700 dark:text-purple-400 flex items-center gap-1.5">
+                          <FolderOpen className="h-3.5 w-3.5" /> 3D Print Parts Google Drive Folders
+                        </span>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          Open the category folder in Google Drive to upload STL/3MF/reference files, then paste the link below.
+                        </p>
+                      </div>
+                      <a
+                        href={
+                          printPartsList.find((p) => p.id === lines[0]?.itemId)?.drive_url ||
+                          (masters.driveFolders || []).find((f: any) =>
+                            String(f.name || "").toLowerCase().includes("print part"),
+                          )?.url ||
+                          "https://drive.google.com/drive/folders/1dkIdmc4rUf-ikVY0BpfLv_hTWk86P-bK"
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 transition-all"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>Open 3D Print Parts Drive</span>
+                      </a>
+                    </div>
+
+                    {printPartsList.some((p) => p.drive_url) ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {printPartsList
+                          .filter((p) => p.drive_url)
+                          .map((p) => (
+                            <a
+                              key={p.id}
+                              href={p.drive_url!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-full border border-purple-500/30 bg-background px-2.5 py-1 text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-500/10"
+                            >
+                              <span>{p.name}</span>
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          ))}
+                      </div>
+                    ) : null}
+
+                    <Field label="3D Print Parts File / Drive Link (Optional)">
+                      <input
+                        type="url"
+                        value={partsFileUrl}
+                        onChange={(e) => setPartsFileUrl(e.target.value)}
+                        placeholder="https://drive.google.com/..."
+                        className="field w-full text-xs font-mono"
+                      />
+                    </Field>
+                  </div>
                 </div>
               )}
 

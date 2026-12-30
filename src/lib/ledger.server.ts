@@ -137,6 +137,51 @@ export async function saveStoredDriveFolders(folders: DriveFolder[]): Promise<vo
   if (error) throw new Error(error.message);
 }
 
+export async function getPrintPartDriveLinks(): Promise<Record<string, string>> {
+  try {
+    const client = await db();
+    const { data } = await client
+      .from("audit_log")
+      .select("detail")
+      .eq("action", "print_part_drive_links_set")
+      .eq("entity", "system")
+      .eq("entity_id", "print_part_drive_links")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    const links = (data?.[0]?.detail as Record<string, unknown> | null)?.["links"];
+    if (links && typeof links === "object" && !Array.isArray(links)) {
+      return links as Record<string, string>;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+export async function savePrintPartDriveLink(
+  keys: string[],
+  url: string | null,
+): Promise<void> {
+  const existing = await getPrintPartDriveLinks();
+  const next = { ...existing };
+  for (const k of keys) {
+    if (!k) continue;
+    if (url && url.trim()) {
+      next[k] = url.trim();
+    } else {
+      delete next[k];
+    }
+  }
+  const client = await db();
+  const { error } = await client.from("audit_log").insert({
+    action: "print_part_drive_links_set",
+    entity: "system",
+    entity_id: "print_part_drive_links",
+    detail: { links: next } as never,
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function fetchRange(start: string, end: string) {
   const client = await db();
   const { data, error } = await client

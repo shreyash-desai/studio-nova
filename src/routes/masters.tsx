@@ -174,6 +174,8 @@ function Masters() {
       values["default_unit"] = defaultUnit || (tab === "materials" ? "rolls" : "pcs");
     } else if (tab === "operators") {
       values["role"] = role.trim() || "Staff";
+    } else if (tab === "printPartCategories") {
+      values["drive_url"] = driveUrl.trim() || null;
     }
 
     setBusy(true);
@@ -203,6 +205,8 @@ function Masters() {
       setDefaultUnit(((row as any).default_unit as string) || "pcs");
     } else if (tab === "operators") {
       setRole(((row as any).role as string) || "Staff");
+    } else if (tab === "printPartCategories") {
+      setDriveUrl(((row as any).drive_url as string) || "");
     } else if (tab === "driveFolders") {
       setDriveUrl(((row as any).url as string) || "");
     }
@@ -639,10 +643,10 @@ function Masters() {
                 </div>
               ) : null}
 
-              {tab === "driveFolders" ? (
+              {tab === "driveFolders" || tab === "printPartCategories" ? (
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold mb-1 text-muted-foreground">
-                    Google Drive Folder URL *
+                    Google Drive Folder URL {tab === "driveFolders" ? "*" : "(Optional)"}
                   </label>
                   <input
                     type="url"
@@ -650,7 +654,7 @@ function Masters() {
                     onChange={(e) => setDriveUrl(e.target.value)}
                     placeholder="https://drive.google.com/drive/folders/..."
                     className="field w-full text-xs font-mono"
-                    required
+                    required={tab === "driveFolders"}
                   />
                 </div>
               ) : null}
@@ -703,7 +707,7 @@ function Masters() {
                   {tab === "operators" ? (
                     <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">Role</th>
                   ) : null}
-                  {tab === "driveFolders" ? (
+                  {tab === "driveFolders" || tab === "printPartCategories" ? (
                     <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">Drive Link</th>
                   ) : null}
                   <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-right">Actions</th>
@@ -754,17 +758,21 @@ function Masters() {
                         </td>
                       ) : null}
 
-                      {tab === "driveFolders" ? (
+                      {tab === "driveFolders" || tab === "printPartCategories" ? (
                         <td className="px-4 py-3">
-                          <a
-                            href={String((row as any).url ?? "#")}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-full border border-input px-3 py-1 text-xs font-semibold text-primary hover:bg-secondary transition-all"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                            <span>Open Drive Folder</span>
-                          </a>
+                          {(tab === "driveFolders" ? (row as any).url : (row as any).drive_url) ? (
+                            <a
+                              href={String(tab === "driveFolders" ? (row as any).url : (row as any).drive_url)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-input px-3 py-1 text-xs font-semibold text-primary hover:bg-secondary transition-all"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              <span>Open Drive Folder</span>
+                            </a>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
                         </td>
                       ) : null}
 

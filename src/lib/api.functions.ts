@@ -207,8 +207,16 @@ export const getMasters = createServerFn({ method: "GET" }).handler(async () => 
     paymentChannels = payNames.map((name, i) => ({ id: `payment-channel-default-${i}`, name, active: true }));
   }
 
-  const { getStoredDriveFolders } = await import("./ledger.server");
-  const driveFolders = await getStoredDriveFolders();
+  const { getStoredDriveFolders, getPrintPartDriveLinks } = await import("./ledger.server");
+  const [driveFolders, partDriveLinks] = await Promise.all([
+    getStoredDriveFolders(),
+    getPrintPartDriveLinks(),
+  ]);
+
+  const hydratedPrintParts = printPartCategories.map((p: any) => ({
+    ...p,
+    drive_url: partDriveLinks[p.id] || partDriveLinks[String(p.name || "").toLowerCase()] || null,
+  }));
 
   return {
     products,
@@ -218,7 +226,7 @@ export const getMasters = createServerFn({ method: "GET" }).handler(async () => 
     operators,
     bom: bomRes.data ?? [],
     consumables,
-    printPartCategories,
+    printPartCategories: hydratedPrintParts,
     deliveryPartners,
     paymentChannels,
     driveFolders,
@@ -624,12 +632,39 @@ export const saveMaster = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
-    const { logAudit } = await import("./ledger.server");
+    const { logAudit, savePrintPartDriveLink } = await import("./ledger.server");
     const session = await requireUnlocked();
     if (data.table === "operators" && session.data.operatorRole?.toLowerCase() !== "admin") {
       throw new Error("Only an Admin can add or modify operators.");
     }
     const client = await db();
+
+    if (data.table === "print_part_categories") {
+      const { drive_url, ...restValues } = data.values as Record<string, unknown> & { drive_url?: string | null };
+      const cleanUrl = typeof drive_url === "string" ? drive_url.trim() : null;
+      const partName = String(restValues["name"] ?? "").trim();
+
+      if (data.id && !data.id.includes("-default-")) {
+        const { error } = await client.from(data.table as any).update(restValues as never).eq("id", data.id);
+        if (error) throw new Error(error.message);
+        await savePrintPartDriveLink([data.id, partName.toLowerCase()], cleanUrl);
+        await logAudit("update", data.table, data.id, data.values);
+      } else if (data.id && data.id.includes("-default-")) {
+        // Default fallback item: save its Drive link directly (and persist name if table exists)
+        await savePrintPartDriveLink([data.id, partName.toLowerCase()], cleanUrl);
+        await logAudit("update", data.table, data.id, data.values);
+      } else {
+        const { data: inserted, error } = await client
+          .from(data.table as any)
+          .insert(restValues as never)
+          .select("id")
+          .single();
+        if (error) throw new Error(error.message);
+        await savePrintPartDriveLink([(inserted as any)?.id, partName.toLowerCase()].filter(Boolean), cleanUrl);
+        await logAudit("create", data.table, (inserted as any)?.id ?? null, data.values);
+      }
+      return { ok: true as const };
+    }
 
     if (data.id && !data.id.includes("-default-")) {
       const { error } = await client.from(data.table as any).update(data.values as never).eq("id", data.id);

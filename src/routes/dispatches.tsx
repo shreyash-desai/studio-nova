@@ -483,35 +483,6 @@ function Dispatches() {
         </div>
       </div>
 
-      {/* Google Drive Folders Bar (always visible so team can open or upload) */}
-      <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 shadow-xs">
-        <span className="flex items-center gap-1.5 text-xs font-bold text-foreground mr-1">
-          <FolderOpen className="h-4 w-4 text-primary" />
-          Google Drive Folders:
-        </span>
-        {(driveFolders.length
-          ? driveFolders
-          : [{ id: "default", name: "Dispatch Parcel Photos", url: DISPATCH_PHOTO_DRIVE_FOLDER }]
-        ).map((folder) => (
-          <a
-            key={folder.id}
-            href={folder.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-full border border-input bg-secondary/50 px-3 py-1 text-xs font-semibold text-foreground hover:bg-foreground hover:text-background transition-all"
-          >
-            <span>{folder.name}</span>
-            <ExternalLink className="h-3 w-3 opacity-75" />
-          </a>
-        ))}
-        <Link
-          to="/masters"
-          className="ml-auto text-xs font-semibold text-muted-foreground hover:text-foreground underline"
-        >
-          + Manage Drive Links in Masters
-        </Link>
-      </div>
-
       {/* Online Category Filter Pills (Board 2) */}
       {board === "online" && (
         <div className="mb-5 flex flex-wrap items-center gap-2">
