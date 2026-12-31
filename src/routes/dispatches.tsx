@@ -93,7 +93,39 @@ function groupOnlineOrders(rows: TxnRow[]): OnlineOrderGroup[] {
     );
 }
 
-// Interactive Photo Upload Cell with Lightbox preview
+function compressImageFile(file: File, callback: (dataUrl: string) => void) {
+  const reader = new FileReader();
+  reader.onload = (event) => {
+    const raw = event.target?.result as string;
+    if (!raw) return;
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1000;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return callback(raw);
+      ctx.drawImage(img, 0, 0, width, height);
+      callback(canvas.toDataURL("image/jpeg", 0.75));
+    };
+    img.onerror = () => callback(raw);
+    img.src = raw;
+  };
+  reader.readAsDataURL(file);
+}
+
+// Interactive Box Photo Upload Cell with Lightbox preview
 function PhotoCell({
   photoUrl,
   onUpload,
@@ -109,12 +141,7 @@ function PhotoCell({
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) onUpload(result);
-    };
-    reader.readAsDataURL(file);
+    compressImageFile(file, onUpload);
   }
 
   return (
@@ -174,9 +201,9 @@ function PhotoCell({
             >
               <X className="h-4 w-4" />
             </button>
-            <img src={photoUrl} alt="Full size parcel checkout" className="max-h-[75vh] w-auto rounded-xl object-contain mx-auto" />
+            <img src={photoUrl} alt="Full size box photo" className="max-h-[75vh] w-auto rounded-xl object-contain mx-auto" />
             <p className="mt-2 text-center text-xs text-muted-foreground font-mono">
-              Parcel Checkout Photo
+              Box Photo
             </p>
           </div>
         </div>
@@ -440,10 +467,10 @@ function Dispatches() {
                   Trak ID Sent
                 </th>
                 <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
-                  Photo Sent
+                  Box Photo
                 </th>
                 <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
-                  Parts Link / File
+                  Part Photo
                 </th>
                 <th className="px-4 py-3 text-right" />
               </tr>
@@ -606,7 +633,7 @@ function Dispatches() {
                               }`}
                             >
                               <FileText className="h-3 w-3" />
-                              <span>{group.meta.parts_file_url ? "File Linked" : "Add File"}</span>
+                              <span>{group.meta.parts_file_url ? "Part Linked" : "Part Photo"}</span>
                             </button>
 
                             <input
@@ -620,7 +647,7 @@ function Dispatches() {
                                 )
                               }
                               disabled={saving}
-                              title="Parts file verified checkbox"
+                              title="Part photo verified checkbox"
                               className="h-4 w-4 cursor-pointer rounded border-input accent-purple-600"
                             />
                           </div>
@@ -687,7 +714,7 @@ function Dispatches() {
                   Tracking ID / AWB
                 </th>
                 <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
-                  Checkout Photo
+                  Box Photo
                 </th>
                 <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
                   Sent ✓
@@ -874,7 +901,7 @@ function Dispatches() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-sm">3D Print Parts File / Link Upload</h3>
+              <h3 className="font-bold text-sm">3D Print Part Photo / Drive Link</h3>
               <button
                 type="button"
                 onClick={() => setPartsModalGroup(null)}

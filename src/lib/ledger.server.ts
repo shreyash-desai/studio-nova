@@ -159,6 +159,51 @@ export async function getPrintPartDriveLinks(): Promise<Record<string, string>> 
   return {};
 }
 
+export type CatalogItem = {
+  id: string;
+  name: string;
+  default_unit?: string;
+  active?: boolean;
+};
+
+export function isMissingTableError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const msg = (err.message || "").toLowerCase();
+  return err.code === "PGRST205" || err.code === "42P01" || msg.includes("schema cache") || msg.includes("does not exist");
+}
+
+export async function getStoredCatalog(table: string, defaults: CatalogItem[]): Promise<CatalogItem[]> {
+  try {
+    const client = await db();
+    const { data } = await client
+      .from("audit_log")
+      .select("detail")
+      .eq("action", "master_catalog_set")
+      .eq("entity", "system")
+      .eq("entity_id", table)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    const items = (data?.[0]?.detail as Record<string, unknown> | null)?.["items"];
+    if (Array.isArray(items)) {
+      return items as CatalogItem[];
+    }
+  } catch {
+    // ignore
+  }
+  return defaults;
+}
+
+export async function saveStoredCatalog(table: string, items: CatalogItem[]): Promise<void> {
+  const client = await db();
+  const { error } = await client.from("audit_log").insert({
+    action: "master_catalog_set",
+    entity: "system",
+    entity_id: table,
+    detail: { items } as never,
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function savePrintPartDriveLink(
   keys: string[],
   url: string | null,

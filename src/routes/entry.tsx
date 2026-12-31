@@ -283,6 +283,12 @@ function QuickEntry() {
         }
 
         for (const line of group.lines) {
+          const fallbackName =
+            line.category === "consumable"
+              ? consumablesList.find((c) => c.id === line.itemId)?.name || null
+              : line.category === "part"
+              ? printPartsList.find((p) => p.id === line.itemId)?.name || null
+              : null;
           payload.push({
             type,
             typology,
@@ -292,6 +298,7 @@ function QuickEntry() {
             material_id: line.category === "filament" ? line.itemId : null,
             consumable_id: line.category === "consumable" ? line.itemId : null,
             print_part_category_id: line.category === "part" ? line.itemId : null,
+            notes: fallbackName,
             qty: Number(line.qty),
             unit: line.unit || null,
             channel_id: resolvedChannelId,
@@ -321,6 +328,12 @@ function QuickEntry() {
       }
 
       for (const line of lines) {
+        const fallbackName =
+          line.category === "consumable"
+            ? consumablesList.find((c) => c.id === line.itemId)?.name || null
+            : line.category === "part"
+            ? printPartsList.find((p) => p.id === line.itemId)?.name || null
+            : null;
         payload.push({
           type,
           typology,
@@ -330,6 +343,7 @@ function QuickEntry() {
           material_id: line.category === "filament" ? line.itemId : null,
           consumable_id: line.category === "consumable" ? line.itemId : null,
           print_part_category_id: line.category === "part" ? line.itemId : null,
+          notes: fallbackName,
           qty: Number(line.qty),
           unit: line.unit || null,
           channel_id: resolvedChannelId,

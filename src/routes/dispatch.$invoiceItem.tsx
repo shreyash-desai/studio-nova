@@ -54,11 +54,34 @@ function DispatchDetail() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        setPhotoUrl(result);
+      const raw = event.target?.result as string;
+      if (!raw) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1000;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        const finalUrl = ctx ? (ctx.drawImage(img, 0, 0, width, height), canvas.toDataURL("image/jpeg", 0.75)) : raw;
+        setPhotoUrl(finalUrl);
         setPhoto(true);
-      }
+      };
+      img.onerror = () => {
+        setPhotoUrl(raw);
+        setPhoto(true);
+      };
+      img.src = raw;
     };
     reader.readAsDataURL(file);
   }
@@ -216,11 +239,11 @@ function DispatchDetail() {
             </label>
           </div>
 
-          {/* Photo Upload Section */}
+          {/* Box Photo Upload Section */}
           <div className="mb-5 rounded-xl border border-border p-4 bg-secondary/30">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-foreground block">Parcel Checkout Photo</span>
+                <span className="text-xs font-bold text-foreground block">Box Photo</span>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Take or attach photo of the packaged box before dispatch
                 </p>
@@ -270,7 +293,7 @@ function DispatchDetail() {
             <div className="mb-5 rounded-xl border border-purple-500/20 bg-purple-500/5 p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-purple-600 dark:text-purple-400 flex items-center gap-1.5">
-                  <FileText className="h-4 w-4" /> 3D Print Parts File / Link (⑦)
+                  <FileText className="h-4 w-4" /> Part Photo / Drive Link (⑦)
                 </span>
                 <label className="flex items-center gap-1.5 text-xs font-bold cursor-pointer">
                   <input
@@ -279,7 +302,7 @@ function DispatchDetail() {
                     onChange={(e) => setPartsConfirmed(e.target.checked)}
                     className="h-4 w-4 rounded border-input accent-purple-600"
                   />
-                  <span>File Verified [✓]</span>
+                  <span>Part Photo Verified [✓]</span>
                 </label>
               </div>
 

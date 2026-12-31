@@ -1,5 +1,58 @@
 import { createServerFn } from "@tanstack/react-start";
 
+const DEFAULT_CONSUMABLES = [
+  "Packaging Box - Large",
+  "Packaging Box - Medium",
+  "Packaging Box - Small",
+  "Bubble Wrap Roll",
+  "Brown Packing Tape",
+  "Fragile Packing Tape",
+  "E27 Lamp Holder / Socket",
+  "2-Pin Power Cable with Switch",
+  "LED Bulb 9W Warm White",
+  "M3 Screws & Nuts Kit",
+].map((name, i) => ({
+  id: `consumable-default-${i}`,
+  name,
+  default_unit: name.includes("Tape") || name.includes("Wrap") ? "rolls" : "pcs",
+  active: true,
+}));
+
+const DEFAULT_PRINT_PARTS = [
+  "Custom 3D Parts",
+  "Lithophanes",
+  "Lamp Base & Bracket Mounts",
+  "Architectural Scale Models",
+  "Industrial Prototyping Parts",
+  "Replacement Mechanical Components",
+].map((name, i) => ({ id: `print-part-default-${i}`, name, active: true }));
+
+const DEFAULT_DELIVERY_PARTNERS = [
+  "Delhivery",
+  "Blue Dart",
+  "DTDC",
+  "VRL Logistics",
+  "Trackon Couriers",
+  "Porter",
+  "Local Courier / Hand Delivery",
+].map((name, i) => ({ id: `delivery-partner-default-${i}`, name, active: true }));
+
+const DEFAULT_PAYMENT_CHANNELS = [
+  "Bank Transfer / NEFT / RTGS",
+  "UPI / GPay / PhonePe",
+  "Cash on Delivery (COD)",
+  "Cash in Hand",
+  "Cheque Payment",
+  "Razorpay / Online Gateway",
+].map((name, i) => ({ id: `payment-channel-default-${i}`, name, active: true }));
+
+const EXTENDED_MASTER_DEFAULTS: Record<string, import("./ledger.server").CatalogItem[]> = {
+  consumables: DEFAULT_CONSUMABLES,
+  print_part_categories: DEFAULT_PRINT_PARTS,
+  delivery_partners: DEFAULT_DELIVERY_PARTNERS,
+  payment_channels: DEFAULT_PAYMENT_CHANNELS,
+};
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function cleanUuid(val?: string | null): string | null {
   return val && UUID_RE.test(val.trim()) ? val.trim() : null;
@@ -144,74 +197,29 @@ export const getMasters = createServerFn({ method: "GET" }).handler(async () => 
     ];
   }
 
-  // Existing fallback sections for consumables, printPartCategories, deliveryPartners, paymentChannels remain unchanged
-  let consumables: any[] = (consumablesRes.data as any) ?? [];
-  if (consumablesRes.error || !consumables.length) {
-    const consumableNames = [
-      'Packaging Box - Large',
-      'Packaging Box - Medium',
-      'Packaging Box - Small',
-      'Bubble Wrap Roll',
-      'Brown Packing Tape',
-      'Fragile Packing Tape',
-      'E27 Lamp Holder / Socket',
-      '2-Pin Power Cable with Switch',
-      'LED Bulb 9W Warm White',
-      'M3 Screws & Nuts Kit'
-    ];
-    consumables = consumableNames.map((name, i) => ({
-      id: `consumable-default-${i}`,
-      name,
-      default_unit: name.includes('Tape') || name.includes('Wrap') ? 'rolls' : 'pcs',
-      active: true,
-    }));
-  }
+  const { getStoredDriveFolders, getPrintPartDriveLinks, getStoredCatalog } = await import("./ledger.server");
+  const [driveFolders, partDriveLinks, storedConsumables, storedPrintParts, storedDeliveryPartners, storedPaymentChannels] =
+    await Promise.all([
+      getStoredDriveFolders(),
+      getPrintPartDriveLinks(),
+      consumablesRes.error || !consumablesRes.data?.length
+        ? getStoredCatalog("consumables", DEFAULT_CONSUMABLES)
+        : Promise.resolve(null),
+      printPartsRes.error || !printPartsRes.data?.length
+        ? getStoredCatalog("print_part_categories", DEFAULT_PRINT_PARTS)
+        : Promise.resolve(null),
+      deliveryPartnersRes.error || !deliveryPartnersRes.data?.length
+        ? getStoredCatalog("delivery_partners", DEFAULT_DELIVERY_PARTNERS)
+        : Promise.resolve(null),
+      paymentChannelsRes.error || !paymentChannelsRes.data?.length
+        ? getStoredCatalog("payment_channels", DEFAULT_PAYMENT_CHANNELS)
+        : Promise.resolve(null),
+    ]);
 
-  let printPartCategories: any[] = (printPartsRes.data as any) ?? [];
-  if (printPartsRes.error || !printPartCategories.length) {
-    const partNames = [
-      'Custom 3D Parts',
-      'Lithophanes',
-      'Lamp Base & Bracket Mounts',
-      'Architectural Scale Models',
-      'Industrial Prototyping Parts',
-      'Replacement Mechanical Components'
-    ];
-    printPartCategories = partNames.map((name, i) => ({ id: `print-part-default-${i}`, name, active: true }));
-  }
-
-  let deliveryPartners: any[] = (deliveryPartnersRes.data as any) ?? [];
-  if (deliveryPartnersRes.error || !deliveryPartners.length) {
-    const partnerNames = [
-      'Delhivery',
-      'Blue Dart',
-      'DTDC',
-      'VRL Logistics',
-      'Trackon Couriers',
-      'Porter',
-      'Local Courier / Hand Delivery'
-    ];
-    deliveryPartners = partnerNames.map((name, i) => ({ id: `delivery-partner-default-${i}`, name, active: true }));
-  }
-
-  let paymentChannels: any[] = (paymentChannelsRes.data as any) ?? [];
-  if (paymentChannelsRes.error || !paymentChannels.length) {
-    const payNames = [
-      'Bank Transfer / NEFT / RTGS',
-      'UPI / GPay / PhonePe',
-      'Cash on Delivery (COD)',
-      'Cash in Hand',
-      'Cheque Payment',
-      'Razorpay / Online Gateway'
-    ];
-    paymentChannels = payNames.map((name, i) => ({ id: `payment-channel-default-${i}`, name, active: true }));
-  }
-
-  const { getStoredDriveFolders, getPrintPartDriveLinks } = await import("./ledger.server");
-  const [driveFolders, partDriveLinks] = await Promise.all([
-    getStoredDriveFolders(),
-    getPrintPartDriveLinks(),
-  ]);
+  const consumables: any[] = storedConsumables ?? (consumablesRes.data as any) ?? DEFAULT_CONSUMABLES;
+  const printPartCategories: any[] = storedPrintParts ?? (printPartsRes.data as any) ?? DEFAULT_PRINT_PARTS;
+  const deliveryPartners: any[] = storedDeliveryPartners ?? (deliveryPartnersRes.data as any) ?? DEFAULT_DELIVERY_PARTNERS;
+  const paymentChannels: any[] = storedPaymentChannels ?? (paymentChannelsRes.data as any) ?? DEFAULT_PAYMENT_CHANNELS;
 
   const hydratedPrintParts = printPartCategories.map((p: any) => ({
     ...p,
@@ -669,26 +677,55 @@ export const saveMaster = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
-    const { logAudit, savePrintPartDriveLink } = await import("./ledger.server");
+    const {
+      logAudit,
+      savePrintPartDriveLink,
+      isMissingTableError,
+      getStoredCatalog,
+      saveStoredCatalog,
+    } = await import("./ledger.server");
     const session = await requireUnlocked();
     if (data.table === "operators" && session.data.operatorRole?.toLowerCase() !== "admin") {
       throw new Error("Only an Admin can add or modify operators.");
     }
     const client = await db();
 
-    if (data.table === "print_part_categories") {
+    const extendedDefaults = EXTENDED_MASTER_DEFAULTS[data.table];
+    if (extendedDefaults) {
       const { drive_url, ...restValues } = data.values as Record<string, unknown> & { drive_url?: string | null };
       const cleanUrl = typeof drive_url === "string" ? drive_url.trim() : null;
-      const partName = String(restValues["name"] ?? "").trim();
+      const itemName = String(restValues["name"] ?? "").trim();
 
-      if (data.id && !data.id.includes("-default-")) {
+      const useFallbackCatalog = async () => {
+        const items = await getStoredCatalog(data.table, extendedDefaults);
+        const itemId = data.id || `${data.table}-cat-${Date.now()}`;
+        const updated = data.id
+          ? items.map((item) => (item.id === data.id ? { ...item, ...restValues, name: itemName || item.name } : item))
+          : [...items, { id: itemId, name: itemName, ...restValues, active: true }];
+        await saveStoredCatalog(data.table, updated);
+        if (data.table === "print_part_categories") {
+          await savePrintPartDriveLink([itemId, itemName.toLowerCase()], cleanUrl);
+        }
+        await logAudit(data.id ? "update" : "create", data.table, itemId, data.values);
+      };
+
+      if (data.id && (data.id.includes("-default-") || data.id.includes("-cat-"))) {
+        await useFallbackCatalog();
+        return { ok: true as const };
+      }
+
+      if (data.id) {
         const { error } = await client.from(data.table as any).update(restValues as never).eq("id", data.id);
-        if (error) throw new Error(error.message);
-        await savePrintPartDriveLink([data.id, partName.toLowerCase()], cleanUrl);
-        await logAudit("update", data.table, data.id, data.values);
-      } else if (data.id && data.id.includes("-default-")) {
-        // Default fallback item: save its Drive link directly (and persist name if table exists)
-        await savePrintPartDriveLink([data.id, partName.toLowerCase()], cleanUrl);
+        if (error) {
+          if (isMissingTableError(error)) {
+            await useFallbackCatalog();
+            return { ok: true as const };
+          }
+          throw new Error(error.message);
+        }
+        if (data.table === "print_part_categories") {
+          await savePrintPartDriveLink([data.id, itemName.toLowerCase()], cleanUrl);
+        }
         await logAudit("update", data.table, data.id, data.values);
       } else {
         const { data: inserted, error } = await client
@@ -696,8 +733,16 @@ export const saveMaster = createServerFn({ method: "POST" })
           .insert(restValues as never)
           .select("id")
           .single();
-        if (error) throw new Error(error.message);
-        await savePrintPartDriveLink([(inserted as any)?.id, partName.toLowerCase()].filter(Boolean), cleanUrl);
+        if (error) {
+          if (isMissingTableError(error)) {
+            await useFallbackCatalog();
+            return { ok: true as const };
+          }
+          throw new Error(error.message);
+        }
+        if (data.table === "print_part_categories") {
+          await savePrintPartDriveLink([(inserted as any)?.id, itemName.toLowerCase()].filter(Boolean), cleanUrl);
+        }
         await logAudit("create", data.table, (inserted as any)?.id ?? null, data.values);
       }
       return { ok: true as const };
@@ -734,12 +779,23 @@ export const deleteMaster = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
-    const { logAudit } = await import("./ledger.server");
+    const { logAudit, isMissingTableError, getStoredCatalog, saveStoredCatalog } = await import("./ledger.server");
     const session = await requireUnlocked();
 
     // Verify Admin power
     if (session.data.operatorRole?.toLowerCase() !== "admin") {
       throw new Error("Only an Admin has the power to delete master records.");
+    }
+
+    const extendedDefaults = EXTENDED_MASTER_DEFAULTS[data.table];
+    if (extendedDefaults && (data.id.includes("-default-") || data.id.includes("-cat-"))) {
+      const items = await getStoredCatalog(data.table, extendedDefaults);
+      await saveStoredCatalog(
+        data.table,
+        items.filter((i) => i.id !== data.id),
+      );
+      await logAudit("delete", data.table, data.id, { deleted: true, by: session.data.operatorName });
+      return { ok: true as const };
     }
 
     if (data.id.includes("-default-")) {
@@ -757,7 +813,17 @@ export const deleteMaster = createServerFn({ method: "POST" })
     if (data.table === "operators") await client.from("transactions").update({ added_by: null }).eq("added_by", data.id);
 
     const { error } = await client.from(data.table as any).delete().eq("id", data.id);
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (extendedDefaults && isMissingTableError(error)) {
+        const items = await getStoredCatalog(data.table, extendedDefaults);
+        await saveStoredCatalog(
+          data.table,
+          items.filter((i) => i.id !== data.id),
+        );
+      } else {
+        throw new Error(error.message);
+      }
+    }
     await logAudit("delete", data.table, data.id, { deleted: true, by: session.data.operatorName });
     return { ok: true as const };
   });
