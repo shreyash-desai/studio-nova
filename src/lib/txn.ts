@@ -118,8 +118,20 @@ export function isOnlineChannel(channelName?: string | null): boolean {
   );
 }
 
-export function isCustom3D(row: { product?: { name?: string | null; sku?: string | null } | null } | null | undefined): boolean {
-  if (!row?.product) return false;
+export function isCustom3D(
+  row:
+    | {
+        typology?: string | null;
+        print_part_category?: { name?: string | null } | null;
+        product?: { name?: string | null; sku?: string | null } | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!row) return false;
+  if (row.typology === "print_parts") return true;
+  if (row.print_part_category) return true;
+  if (!row.product) return false;
   const name = (row.product.name ?? "").toLowerCase();
   const sku = (row.product.sku ?? "").toLowerCase();
   return name.includes("custom 3d") || name.includes("custom-3d") || sku.includes("custom-3d");

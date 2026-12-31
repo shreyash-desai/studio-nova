@@ -889,25 +889,30 @@ function Dispatches() {
               <strong>{partsModalGroup.invoice_item}</strong>.
             </p>
 
-            {(() => {
-              const partsFolder = driveFolders.find((f) =>
-                f.name.toLowerCase().includes("print part"),
-              );
-              return partsFolder ? (
-                <div className="mb-4">
-                  <a
-                    href={partsFolder.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 transition-all"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                    <span>Open {partsFolder.name}</span>
-                    <ExternalLink className="h-3 w-3 opacity-80" />
-                  </a>
+            {driveFolders.some((f) => f.url) ? (
+              <div className="mb-4 rounded-xl border border-purple-500/20 bg-purple-500/5 p-3 space-y-2">
+                <div className="text-[11px] font-bold text-purple-700 dark:text-purple-400 flex items-center gap-1.5">
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>Open 3D Print Parts Drive Folder</span>
                 </div>
-              ) : null;
-            })()}
+                <div className="flex flex-wrap gap-1.5">
+                  {driveFolders
+                    .filter((f) => f.url)
+                    .map((f) => (
+                      <a
+                        key={f.id}
+                        href={f.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full bg-purple-600 px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 transition-all"
+                      >
+                        <span>{f.name}</span>
+                        <ExternalLink className="h-2.5 w-2.5 opacity-80" />
+                      </a>
+                    ))}
+                </div>
+              </div>
+            ) : null}
 
             <div className="space-y-4">
               <div>

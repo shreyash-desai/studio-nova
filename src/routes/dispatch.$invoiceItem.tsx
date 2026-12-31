@@ -4,8 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState, useRef } from "react";
 import { getInvoiceDispatch, updateDispatch } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
-import { label, fmtDate, fmtQty, parseDispatchMeta, type TxnRow } from "@/lib/txn";
-import { Camera, ExternalLink, FileText, Image as ImageIcon, X } from "lucide-react";
+import { label, fmtDate, fmtQty, parseDispatchMeta, type DriveFolder, type TxnRow } from "@/lib/txn";
+import { Camera, ExternalLink, FileText, FolderOpen, Image as ImageIcon, X } from "lucide-react";
 
 export const Route = createFileRoute("/dispatch/$invoiceItem")({
   head: () => ({ meta: [{ title: "Dispatch Detail · Studio Nova" }] }),
@@ -20,7 +20,10 @@ export const Route = createFileRoute("/dispatch/$invoiceItem")({
 });
 
 function DispatchDetail() {
-  const { rows } = Route.useLoaderData() as { rows: TxnRow[] };
+  const { rows, driveFolders = [] } = Route.useLoaderData() as {
+    rows: TxnRow[];
+    driveFolders?: DriveFolder[];
+  };
   const router = useRouter();
   const save = useServerFn(updateDispatch);
 
@@ -279,6 +282,26 @@ function DispatchDetail() {
                   <span>File Verified [✓]</span>
                 </label>
               </div>
+
+              {driveFolders.some((f) => f.url) ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {driveFolders
+                    .filter((f) => f.url)
+                    .map((f) => (
+                      <a
+                        key={f.id}
+                        href={f.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full bg-purple-600 px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 transition-all"
+                      >
+                        <FolderOpen className="h-3 w-3" />
+                        <span>{f.name}</span>
+                        <ExternalLink className="h-2.5 w-2.5 opacity-80" />
+                      </a>
+                    ))}
+                </div>
+              ) : null}
 
               <div>
                 <input
