@@ -2,10 +2,10 @@ import { gatedLoad } from "@/lib/gated";
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState, useRef } from "react";
-import { getDispatches, updateDispatch } from "@/lib/api.functions";
+import { getDispatches, updateDispatch, deleteDispatch } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
 import { fmtDate, fmtQty, label, isOnlineChannel, parseDispatchMeta, type DriveFolder, type TxnRow } from "@/lib/txn";
-import { Camera, Check, ExternalLink, FileText, FolderOpen, Image as ImageIcon, X } from "lucide-react";
+import { Camera, Check, ExternalLink, FileText, FolderOpen, Image as ImageIcon, Trash2, X } from "lucide-react";
 
 export const Route = createFileRoute("/dispatches")({
   head: () => ({
@@ -186,12 +186,14 @@ function PhotoCell({
 }
 
 function Dispatches() {
-  const { rows, driveFolders = [] } = Route.useLoaderData() as {
+  const { rows, driveFolders = [], isAdmin = false } = Route.useLoaderData() as {
     rows: TxnRow[];
     driveFolders?: DriveFolder[];
+    isAdmin?: boolean;
   };
   const router = useRouter();
   const save = useServerFn(updateDispatch);
+  const remove = useServerFn(deleteDispatch);
 
   // Board 1: B2B & Others
   // Board 2: Online Dispatches
@@ -258,6 +260,26 @@ function Dispatches() {
       router.invalidate();
     } catch {
       alert("Failed to save dispatch change. Please retry.");
+    } finally {
+      setSavingKey(null);
+    }
+  }
+
+  async function removeDispatchRow(
+    target: { invoice_item?: string; id?: string; order_number?: string },
+    labelText: string,
+  ) {
+    if (!isAdmin) return;
+    if (!confirm(`Delete dispatch "${labelText}" permanently? This will completely remove it from Dispatches, Ledger, and Sales.`)) {
+      return;
+    }
+    const key = target.invoice_item || target.id || target.order_number || "target";
+    setSavingKey(key);
+    try {
+      await remove({ data: target });
+      await router.invalidate();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to delete dispatch.");
     } finally {
       setSavingKey(null);
     }
@@ -607,15 +629,35 @@ function Dispatches() {
                         )}
                       </td>
 
-                      {/* Details Link */}
+                      {/* Details & Admin Delete */}
                       <td className="px-4 py-3 text-right">
-                        <Link
-                          to="/dispatch/$invoiceItem"
-                          params={{ invoiceItem: encodeURIComponent(group.invoice_item) }}
-                          className="rounded-full border border-input px-3 py-1 text-xs font-bold text-muted-foreground hover:bg-foreground hover:text-background transition-all"
-                        >
-                          Details →
-                        </Link>
+                        <div className="inline-flex items-center gap-1.5">
+                          <Link
+                            to="/dispatch/$invoiceItem"
+                            params={{ invoiceItem: encodeURIComponent(group.invoice_item) }}
+                            className="rounded-full border border-input px-3 py-1 text-xs font-bold text-muted-foreground hover:bg-foreground hover:text-background transition-all"
+                          >
+                            Details →
+                          </Link>
+                          {isAdmin ? (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() =>
+                                removeDispatchRow(
+                                  group.invoice_item.startsWith("NO-INV-")
+                                    ? { id: group.rep.id }
+                                    : { invoice_item: group.invoice_item },
+                                  group.invoice_item,
+                                )
+                              }
+                              title="Delete entry permanently (Admin only)"
+                              className="rounded-full border border-destructive/30 p-1.5 text-destructive hover:bg-destructive hover:text-destructive-foreground transition-all disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -656,12 +698,13 @@ function Dispatches() {
                 <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
                   Tracking Sent
                 </th>
+                {isAdmin ? <th className="px-4 py-3 text-right" /> : null}
               </tr>
             </thead>
             <tbody>
               {visibleOnline.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-16 text-center text-xs text-muted-foreground">
+                  <td colSpan={isAdmin ? 9 : 8} className="px-4 py-16 text-center text-xs text-muted-foreground">
                     No online orders found for this filter.
                   </td>
                 </tr>
@@ -790,6 +833,27 @@ function Dispatches() {
                           className="h-4 w-4 cursor-pointer rounded border-input"
                         />
                       </td>
+
+                      {isAdmin ? (
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() =>
+                              removeDispatchRow(
+                                order.order_number && !order.order_number.startsWith("ORDER-")
+                                  ? { order_number: order.order_number }
+                                  : { id: order.rep.id },
+                                order.order_number,
+                              )
+                            }
+                            title="Delete entry permanently (Admin only)"
+                            className="rounded-full border border-destructive/30 p-1.5 text-destructive hover:bg-destructive hover:text-destructive-foreground transition-all disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })

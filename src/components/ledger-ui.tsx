@@ -43,11 +43,11 @@ export function EmptyState({ children }: { children: ReactNode }) {
 export function TxnTable({
   rows,
   showDate = true,
-  onReverse,
+  onDelete,
 }: {
   rows: TxnRow[];
   showDate?: boolean;
-  onReverse?: (row: TxnRow) => Promise<void> | void;
+  onDelete?: ((row: TxnRow) => Promise<void> | void) | undefined;
 }) {
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -63,7 +63,7 @@ export function TxnTable({
             <th className="label-plain px-4 py-3">Item</th>
             <th className="label-plain px-4 py-3 text-right">Qty</th>
             <th className="label-plain px-4 py-3">Detail</th>
-            {onReverse ? <th className="label-plain px-4 py-3" /> : null}
+            {onDelete ? <th className="label-plain px-4 py-3" /> : null}
           </tr>
         </thead>
         <tbody>
@@ -123,28 +123,24 @@ export function TxnTable({
                     .join(" · ") || (r.dispatch_number || r.invoice_item || r.lr_number ? "" : "—")}
                 </div>
               </td>
-              {onReverse ? (
+              {onDelete ? (
                 <td className="px-4 py-3 text-right">
-
-                  {r.reversal_of ? (
-                    <span className="text-xs text-muted-foreground">reversal</span>
-                  ) : (
-                    <button
-                      disabled={busyId === r.id}
-                      onClick={async () => {
-                        if (busyId) return;
-                        setBusyId(r.id);
-                        try {
-                          await onReverse(r);
-                        } finally {
-                          setBusyId(null);
-                        }
-                      }}
-                      className="rounded-full border border-input px-3 py-1 text-xs font-bold text-muted-foreground hover:bg-destructive hover:text-destructive-foreground hover:border-destructive transition-all disabled:opacity-50 disabled:pointer-events-none"
-                    >
-                      {busyId === r.id ? "Reversing..." : "Reverse"}
-                    </button>
-                  )}
+                  <button
+                    disabled={busyId === r.id}
+                    onClick={async () => {
+                      if (busyId) return;
+                      if (!confirm(`Delete entry ${r.ref} permanently? This cannot be undone.`)) return;
+                      setBusyId(r.id);
+                      try {
+                        await onDelete(r);
+                      } finally {
+                        setBusyId(null);
+                      }
+                    }}
+                    className="rounded-full border border-destructive/30 px-3 py-1 text-xs font-bold text-destructive hover:bg-destructive hover:text-destructive-foreground hover:border-destructive transition-all disabled:opacity-50 disabled:pointer-events-none"
+                  >
+                    {busyId === r.id ? "Deleting..." : "Delete"}
+                  </button>
                 </td>
               ) : null}
             </tr>

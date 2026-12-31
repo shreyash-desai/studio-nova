@@ -83,16 +83,17 @@ export function yearRange(year: string) {
   return { start: `${year}-01-01`, end: `${year}-12-31` };
 }
 
-export function hydrateTxnRows(rows: TxnRow[]) {
+export function hydrateTxnRows(rows: TxnRow[], includePhotoUrl = false) {
   return rows.map((r) => {
     const meta = parseDispatchMeta(r);
     return {
       ...r,
+      reason: null,
       typology: meta.typology || r.typology || "lamps",
       lr_number: meta.lr_number || null,
       tick_sent: meta.tick_sent,
       tick_return: meta.tick_return,
-      photo_url: meta.photo_url,
+      photo_url: includePhotoUrl ? meta.photo_url : null,
       other_customer_name: meta.other_customer_name,
       delivered_by: meta.delivered_by || r.delivered_by,
       paid_by: meta.paid_by,

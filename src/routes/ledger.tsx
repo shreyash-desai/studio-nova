@@ -2,7 +2,7 @@ import { gatedLoad } from "@/lib/gated";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
-import { getLedger, reverseEntry } from "@/lib/api.functions";
+import { getLedger, deleteEntry } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
 import { TxnTable } from "@/components/ledger-ui";
 import { TYPES, TYPE_LABEL, todayISO, type TxnRow } from "@/lib/txn";
@@ -42,10 +42,10 @@ export const Route = createFileRoute("/ledger")({
 });
 
 function Ledger() {
-  const { rows } = Route.useLoaderData() as { rows: TxnRow[] };
+  const { rows, isAdmin = false } = Route.useLoaderData() as { rows: TxnRow[]; isAdmin?: boolean };
   const search = Route.useSearch();
   const router = useRouter();
-  const reverse = useServerFn(reverseEntry);
+  const remove = useServerFn(deleteEntry);
   const [filter, setFilter] = useState<string>("all");
   const start = search.start ?? monthStart();
   const end = search.end ?? todayISO();
@@ -55,12 +55,12 @@ function Ledger() {
     [rows, filter],
   );
 
-  async function onReverse(row: TxnRow) {
+  async function onDelete(row: TxnRow) {
     try {
-      await reverse({ data: { id: row.id } });
+      await remove({ data: { id: row.id } });
       await router.invalidate();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to reverse entry.");
+      alert(err instanceof Error ? err.message : "Failed to delete entry.");
     }
   }
 
@@ -105,7 +105,7 @@ function Ledger() {
           </button>
         ))}
       </div>
-      <TxnTable rows={visible} onReverse={onReverse} />
+      <TxnTable rows={visible} onDelete={isAdmin ? onDelete : undefined} />
     </AppShell>
   );
 }

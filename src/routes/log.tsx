@@ -2,7 +2,7 @@ import { gatedLoad } from "@/lib/gated";
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, useMemo } from "react";
-import { getDayLog, reverseEntry } from "@/lib/api.functions";
+import { getDayLog, deleteEntry } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
 import { TxnTable } from "@/components/ledger-ui";
 import { fmtDayLong, todayISO, type TxnRow } from "@/lib/txn";
@@ -38,14 +38,15 @@ export const Route = createFileRoute("/log")({
 });
 
 function DailyLog() {
-  const { days, entries } = Route.useLoaderData() as {
+  const { days, entries, isAdmin = false } = Route.useLoaderData() as {
     days: { date: string; lines: number }[];
     entries: TxnRow[];
+    isAdmin?: boolean;
   };
   const search = Route.useSearch();
   const date = search.date ?? todayISO();
   const router = useRouter();
-  const reverse = useServerFn(reverseEntry);
+  const remove = useServerFn(deleteEntry);
   const [busy, setBusy] = useState(false);
   const [typeFilter, setTypeFilter] = useState<"all" | "dispatches" | "printed" | "materials">("all");
 
@@ -60,14 +61,14 @@ function DailyLog() {
     return entries;
   }, [entries, typeFilter, dispatches, production, materials]);
 
-  async function onReverse(row: TxnRow) {
+  async function onDelete(row: TxnRow) {
     if (busy) return;
     setBusy(true);
     try {
-      await reverse({ data: { id: row.id } });
+      await remove({ data: { id: row.id } });
       await router.invalidate();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to reverse entry.");
+      alert(err instanceof Error ? err.message : "Failed to delete entry.");
     } finally {
       setBusy(false);
     }
@@ -170,7 +171,7 @@ function DailyLog() {
           </div>
 
           <div className="mt-3">
-            <TxnTable rows={filteredEntries} showDate={false} onReverse={onReverse} />
+            <TxnTable rows={filteredEntries} showDate={false} onDelete={isAdmin ? onDelete : undefined} />
           </div>
         </div>
       </div>

@@ -303,8 +303,8 @@ function Overview() {
                   }}
                 />
                 <Legend iconType="circle" wrapperStyle={{ paddingTop: "20px", fontSize: "12px" }} />
-                <Bar dataKey="Production" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={graphView === "daily" ? 18 : 36} />
-                <Bar dataKey="Sales" fill="var(--foreground)" radius={[4, 4, 0, 0]} maxBarSize={graphView === "daily" ? 18 : 36} />
+                <Bar dataKey="Production" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={graphView === "daily" ? 18 : 36} isAnimationActive={false} />
+                <Bar dataKey="Sales" fill="var(--foreground)" radius={[4, 4, 0, 0]} maxBarSize={graphView === "daily" ? 18 : 36} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>

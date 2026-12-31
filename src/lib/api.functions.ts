@@ -486,49 +486,80 @@ export const getInvoiceDispatch = createServerFn({ method: "GET" })
     ]);
     if (error) throw new Error(error.message);
     if (!rows || rows.length === 0) throw new Error(`Invoice "${data.invoice_item}" not found`);
-    return { rows: hydrateTxnRows(rows as import("./txn").TxnRow[]), driveFolders };
+    return { rows: hydrateTxnRows(rows as import("./txn").TxnRow[], true), driveFolders };
   });
 
-export const reverseEntry = createServerFn({ method: "POST" })
-  .validator((data: { id: string; note?: string }) => data)
+export const deleteEntry = createServerFn({ method: "POST" })
+  .validator((data: { id: string }) => data)
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
-    const { nextRef, logAudit } = await import("./ledger.server");
+    const { logAudit } = await import("./ledger.server");
     const session = await requireUnlocked();
+    if (session.data.operatorRole?.toLowerCase() !== "admin") {
+      throw new Error("Only an Admin has the power to delete entries.");
+    }
     const client = await db();
     const { data: original, error: readErr } = await client
       .from("transactions")
-      .select("*")
+      .select("id, ref, type, qty, occurred_on")
       .eq("id", data.id)
       .single();
     if (readErr || !original) throw new Error(readErr?.message ?? "Entry not found");
-    const ref = await nextRef("REV");
-    const { error } = await client.from("transactions").insert({
-      ref,
-      type: original.type,
-      occurred_on: original.occurred_on,
-      product_id: original.product_id,
-      material_id: original.material_id,
-      qty: -Number(original.qty),
-      unit: original.unit,
-      channel_id: original.channel_id,
-      customer_id: original.customer_id,
-      order_number: original.order_number,
-      unit_price: original.unit_price,
-      reason: original.reason,
-      condition: original.condition,
-      notes: data.note || `Reversal of ${original.ref}`,
-      reversal_of: original.id,
-      invoice_item: original.invoice_item,
-      delivered_by: original.delivered_by,
-      delivery_ref_no: original.delivery_ref_no,
-      order_date: original.order_date,
-      added_by: session.data.operatorId || null,
-    });
+
+    // Nullify any self-referencing reversal_of foreign keys before deleting
+    await client.from("transactions").update({ reversal_of: null }).eq("reversal_of", data.id);
+
+    const { error } = await client.from("transactions").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
-    await client.from("transactions").update({ voided: true }).eq("id", original.id);
-    await logAudit("reverse", "transaction", original.id, { ref: original.ref, reversal: ref });
-    return { ok: true as const, ref };
+
+    await logAudit("delete", "transaction", original.id, {
+      ref: original.ref,
+      type: original.type,
+      qty: original.qty,
+      occurred_on: original.occurred_on,
+      by: session.data.operatorName,
+    });
+    return { ok: true as const };
+  });
+
+export const deleteDispatch = createServerFn({ method: "POST" })
+  .validator((data: { invoice_item?: string | null; id?: string | null; order_number?: string | null }) => data)
+  .handler(async ({ data }) => {
+    const { requireUnlocked, db } = await import("./gate.server");
+    const { logAudit } = await import("./ledger.server");
+    const session = await requireUnlocked();
+    if (session.data.operatorRole?.toLowerCase() !== "admin") {
+      throw new Error("Only an Admin has the power to delete dispatches.");
+    }
+    if (!data.invoice_item && !data.id && !data.order_number) {
+      throw new Error("Missing dispatch target identifier.");
+    }
+    const client = await db();
+
+    let sel = client.from("transactions").select("id, ref, qty").eq("type", "sold");
+    if (data.invoice_item) {
+      sel = sel.eq("invoice_item", data.invoice_item);
+    } else if (data.id) {
+      sel = sel.eq("id", data.id);
+    } else if (data.order_number) {
+      sel = sel.eq("order_number", data.order_number);
+    }
+    const { data: targets, error: selErr } = await sel;
+    if (selErr) throw new Error(selErr.message);
+
+    const ids = (targets ?? []).map((t) => t.id);
+    if (ids.length === 0) return { ok: true as const };
+
+    await client.from("transactions").update({ reversal_of: null }).in("reversal_of", ids);
+    const { error: delErr } = await client.from("transactions").delete().in("id", ids);
+    if (delErr) throw new Error(delErr.message);
+
+    await logAudit("delete", "dispatch", data.invoice_item || data.order_number || data.id || null, {
+      count: ids.length,
+      refs: (targets ?? []).map((t) => t.ref),
+      by: session.data.operatorName,
+    });
+    return { ok: true as const };
   });
 
 export const getDayLog = createServerFn({ method: "GET" })
@@ -536,26 +567,29 @@ export const getDayLog = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const { requireUnlocked, db } = await import("./gate.server");
     const { monthRange, fetchRange, TXN_SELECT, hydrateTxnRows, todayISO } = await import("./ledger.server");
-    await requireUnlocked();
+    const session = await requireUnlocked();
     const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(data.date) ? data.date : todayISO();
     const safeMonth = /^\d{4}-\d{2}$/.test(data.month) ? data.month : safeDate.slice(0, 7);
     const { start, end } = monthRange(safeMonth);
-    const month = await fetchRange(start, end);
     const client = await db();
-    const { data: day, error: dayErr } = await client
-      .from("transactions")
-      .select(TXN_SELECT)
-      .eq("occurred_on", safeDate)
-      .eq("voided", false)
-      .order("created_at", { ascending: true });
-    if (dayErr) throw new Error(dayErr.message);
+    const [month, dayRes] = await Promise.all([
+      fetchRange(start, end),
+      client
+        .from("transactions")
+        .select(TXN_SELECT)
+        .eq("occurred_on", safeDate)
+        .eq("voided", false)
+        .order("created_at", { ascending: true }),
+    ]);
+    if (dayRes.error) throw new Error(dayRes.error.message);
     const counts = new Map<string, number>();
     for (const row of month) counts.set(row.occurred_on, (counts.get(row.occurred_on) ?? 0) + 1);
     return {
       days: [...counts.entries()]
         .map(([date, lines]) => ({ date, lines }))
         .sort((a, b) => (a.date < b.date ? 1 : -1)),
-      entries: hydrateTxnRows((day ?? []) as import("./txn").TxnRow[]),
+      entries: hydrateTxnRows((dayRes.data ?? []) as import("./txn").TxnRow[]),
+      isAdmin: session.data.operatorRole?.toLowerCase() === "admin",
     };
   });
 
@@ -575,8 +609,11 @@ export const getLedger = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const { requireUnlocked } = await import("./gate.server");
     const { fetchRange } = await import("./ledger.server");
-    await requireUnlocked();
-    return { rows: await fetchRange(data.start, data.end) };
+    const session = await requireUnlocked();
+    return {
+      rows: await fetchRange(data.start, data.end),
+      isAdmin: session.data.operatorRole?.toLowerCase() === "admin",
+    };
   });
 
 export const searchLedger = createServerFn({ method: "GET" })
@@ -728,7 +765,7 @@ export const deleteMaster = createServerFn({ method: "POST" })
 export const getDispatches = createServerFn({ method: "GET" }).handler(async () => {
   const { requireUnlocked, db } = await import("./gate.server");
   const { TXN_SELECT, hydrateTxnRows, getStoredDriveFolders } = await import("./ledger.server");
-  await requireUnlocked();
+  const session = await requireUnlocked();
   const client = await db();
   const [{ data: rows, error }, driveFolders] = await Promise.all([
     client
@@ -743,7 +780,11 @@ export const getDispatches = createServerFn({ method: "GET" }).handler(async () 
 
   if (error) throw new Error(error.message);
 
-  return { rows: hydrateTxnRows((rows ?? []) as import("./txn").TxnRow[]), driveFolders };
+  return {
+    rows: hydrateTxnRows((rows ?? []) as import("./txn").TxnRow[], true),
+    driveFolders,
+    isAdmin: session.data.operatorRole?.toLowerCase() === "admin",
+  };
 });
 
 export const saveDriveFolder = createServerFn({ method: "POST" })
