@@ -2,7 +2,7 @@ import { gatedLoad } from "@/lib/gated";
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState, useRef } from "react";
-import { getDispatches, updateDispatch, deleteDispatch } from "@/lib/api.functions";
+import { getDispatches, updateDispatch, bulkUpdateDispatch, deleteDispatch } from "@/lib/api.functions";
 import { AppShell } from "@/components/AppShell";
 import { fmtDate, fmtQty, label, isOnlineChannel, parseDispatchMeta, type DriveFolder, type TxnRow } from "@/lib/txn";
 import { Camera, Check, ExternalLink, FileText, FolderOpen, Image as ImageIcon, Trash2, X } from "lucide-react";
@@ -220,6 +220,7 @@ function Dispatches() {
   };
   const router = useRouter();
   const save = useServerFn(updateDispatch);
+  const bulkSave = useServerFn(bulkUpdateDispatch);
   const remove = useServerFn(deleteDispatch);
 
   // Board 1: B2B & Others
@@ -228,6 +229,8 @@ function Dispatches() {
   const [statusFilter, setStatusFilter] = useState<"pending" | "sent" | "return" | "all">("pending");
   const [onlineChannelFilter, setOnlineChannelFilter] = useState<string>("all");
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Parts Link Modal state
   const [partsModalGroup, setPartsModalGroup] = useState<InvoiceGroup | null>(null);
@@ -271,7 +274,7 @@ function Dispatches() {
   }, [onlineGroups, statusFilter, onlineChannelFilter]);
 
   async function updateField(
-    target: { invoice_item?: string; id?: string; order_number?: string },
+    target: { ids?: string[]; invoice_item?: string; id?: string; order_number?: string },
     field: string,
     value: unknown,
   ) {
@@ -289,6 +292,47 @@ function Dispatches() {
       alert("Failed to save dispatch change. Please retry.");
     } finally {
       setSavingKey(null);
+    }
+  }
+
+  function toggleSelect(key: string) {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function toggleSelectAll(keys: string[]) {
+    setSelectedKeys((prev) => {
+      const allSelected = keys.length > 0 && keys.every((k) => prev.has(k));
+      if (allSelected) return new Set();
+      return new Set(keys);
+    });
+  }
+
+  async function runBulkTick(patch: {
+    tick_sent?: boolean;
+    tick_return?: boolean;
+    tick_send_invoice?: boolean;
+    tick_send_tracking?: boolean;
+  }) {
+    const targetIds =
+      board === "b2b"
+        ? visibleB2B.filter((g) => selectedKeys.has(g.invoice_item)).flatMap((g) => g.rows.map((r) => r.id))
+        : visibleOnline.filter((o) => selectedKeys.has(o.key)).flatMap((o) => o.rows.map((r) => r.id));
+
+    if (!targetIds.length) return;
+    setBulkBusy(true);
+    try {
+      await bulkSave({ data: { ids: targetIds, ...patch } });
+      setSelectedKeys(new Set());
+      await router.invalidate();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to bulk update dispatches.");
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -324,7 +368,10 @@ function Dispatches() {
         <div className="flex rounded-full border border-border p-1 bg-secondary/50 w-fit shadow-xs">
           <button
             type="button"
-            onClick={() => setBoard("b2b")}
+            onClick={() => {
+              setBoard("b2b");
+              setSelectedKeys(new Set());
+            }}
             className={`flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold transition-all ${
               board === "b2b"
                 ? "bg-foreground text-background shadow-sm"
@@ -338,7 +385,10 @@ function Dispatches() {
           </button>
           <button
             type="button"
-            onClick={() => setBoard("online")}
+            onClick={() => {
+              setBoard("online");
+              setSelectedKeys(new Set());
+            }}
             className={`flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold transition-all ${
               board === "online"
                 ? "bg-foreground text-background shadow-sm"
@@ -436,12 +486,93 @@ function Dispatches() {
         </div>
       )}
 
+      {/* Bulk Tick Actions Bar */}
+      {selectedKeys.size > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/20 bg-foreground/5 px-4 py-3 shadow-xs">
+          <span className="text-xs font-bold text-foreground">
+            {selectedKeys.size} {board === "b2b" ? "invoice" : "order"}
+            {selectedKeys.size > 1 ? "s" : ""} selected
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {board === "b2b" ? (
+              <>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => runBulkTick({ tick_sent: true })}
+                  className="rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  Mark Product Sent ✓
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => runBulkTick({ tick_send_invoice: true })}
+                  className="rounded-full bg-foreground px-3.5 py-1.5 text-xs font-bold text-background hover:opacity-90 disabled:opacity-50"
+                >
+                  Mark Inv Sent ✓
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => runBulkTick({ tick_send_tracking: true })}
+                  className="rounded-full bg-foreground px-3.5 py-1.5 text-xs font-bold text-background hover:opacity-90 disabled:opacity-50"
+                >
+                  Mark Trak ID Sent ✓
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => runBulkTick({ tick_sent: true })}
+                  className="rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  Mark Sent ✓
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => runBulkTick({ tick_return: true })}
+                  className="rounded-full bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  Mark Return ✗
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => setSelectedKeys(new Set())}
+              className="rounded-full border border-input px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-secondary"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* BOARD 1: B2B & OTHERS (MATCHES IMAGE 2 SPEC) */}
       {board === "b2b" && (
         <div className="panel overflow-x-auto rounded-2xl bg-card border border-border shadow-sm">
           <table className="w-full min-w-[1100px] text-sm">
             <thead>
               <tr className="border-b border-border text-left bg-muted/30">
+                <th className="px-3 py-3 text-center w-10">
+                  <input
+                    type="checkbox"
+                    checked={
+                      visibleB2B.length > 0 &&
+                      visibleB2B.every((g) => selectedKeys.has(g.invoice_item))
+                    }
+                    onChange={() =>
+                      toggleSelectAll(visibleB2B.map((g) => g.invoice_item))
+                    }
+                    title="Select all visible"
+                    className="h-4 w-4 cursor-pointer rounded border-input"
+                  />
+                </th>
                 <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Typology
                 </th>
@@ -478,12 +609,13 @@ function Dispatches() {
             <tbody>
               {visibleB2B.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-16 text-center text-xs text-muted-foreground">
+                  <td colSpan={12} className="px-4 py-16 text-center text-xs text-muted-foreground">
                     No {statusFilter} B2B dispatches found.
                   </td>
                 </tr>
               ) : (
                 visibleB2B.map((group) => {
+                  const rowIds = group.rows.map((r) => r.id);
                   const saving = savingKey === group.invoice_item;
                   const isSent = group.meta.tick_sent;
                   const isReturn = group.meta.tick_return;
@@ -496,6 +628,14 @@ function Dispatches() {
                         isReturn ? "bg-rose-500/5" : isSent ? "bg-emerald-500/5" : ""
                       }`}
                     >
+                      <td className="px-3 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={selectedKeys.has(group.invoice_item)}
+                          onChange={() => toggleSelect(group.invoice_item)}
+                          className="h-4 w-4 cursor-pointer rounded border-input"
+                        />
+                      </td>
                       {/* Typology Badge: Lamp vs Print Parts */}
                       <td className="px-4 py-3">
                         <span
@@ -564,7 +704,7 @@ function Dispatches() {
                           type="checkbox"
                           checked={isSent}
                           onChange={(e) =>
-                            updateField({ invoice_item: group.invoice_item }, "tick_sent", e.target.checked)
+                            updateField({ ids: rowIds, invoice_item: group.invoice_item }, "tick_sent", e.target.checked)
                           }
                           disabled={saving}
                           className="h-4 w-4 cursor-pointer rounded border-input accent-emerald-600"
@@ -578,7 +718,7 @@ function Dispatches() {
                           checked={group.rep.tick_send_invoice || false}
                           onChange={(e) =>
                             updateField(
-                              { invoice_item: group.invoice_item },
+                              { ids: rowIds, invoice_item: group.invoice_item },
                               "tick_send_invoice",
                               e.target.checked,
                             )
@@ -595,7 +735,7 @@ function Dispatches() {
                           checked={group.rep.tick_send_tracking || false}
                           onChange={(e) =>
                             updateField(
-                              { invoice_item: group.invoice_item },
+                              { ids: rowIds, invoice_item: group.invoice_item },
                               "tick_send_tracking",
                               e.target.checked,
                             )
@@ -605,12 +745,12 @@ function Dispatches() {
                         />
                       </td>
 
-                      {/* Photo Sent [✓] */}
+                      {/* Box Photo [✓] */}
                       <td className="px-4 py-3 text-center">
                         <PhotoCell
                           photoUrl={group.meta.photo_url}
                           onUpload={(url) =>
-                            updateField({ invoice_item: group.invoice_item }, "photo_url", url)
+                            updateField({ ids: rowIds, invoice_item: group.invoice_item }, "photo_url", url)
                           }
                           disabled={saving}
                         />
@@ -698,9 +838,23 @@ function Dispatches() {
       {/* BOARD 2: ONLINE DISPATCHES (MATCHES IMAGE 2 SPEC) */}
       {board === "online" && (
         <div className="panel overflow-x-auto rounded-2xl bg-card border border-border shadow-sm">
-          <table className="w-full min-w-[1000px] text-sm">
+          <table className="w-full min-w-[960px] text-sm">
             <thead>
               <tr className="border-b border-border text-left bg-muted/30">
+                <th className="px-3 py-3 text-center w-10">
+                  <input
+                    type="checkbox"
+                    checked={
+                      visibleOnline.length > 0 &&
+                      visibleOnline.every((o) => selectedKeys.has(o.key))
+                    }
+                    onChange={() =>
+                      toggleSelectAll(visibleOnline.map((o) => o.key))
+                    }
+                    title="Select all visible"
+                    className="h-4 w-4 cursor-pointer rounded border-input"
+                  />
+                </th>
                 <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Channel ③
                 </th>
@@ -722,9 +876,6 @@ function Dispatches() {
                 <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
                   Return ✗
                 </th>
-                <th className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-muted-foreground text-center">
-                  Tracking Sent
-                </th>
                 {isAdmin ? <th className="px-4 py-3 text-right" /> : null}
               </tr>
             </thead>
@@ -737,6 +888,7 @@ function Dispatches() {
                 </tr>
               ) : (
                 visibleOnline.map((order) => {
+                  const rowIds = order.rows.map((r) => r.id);
                   const saving = savingKey === order.key;
                   const isSent = order.meta.tick_sent;
                   const isReturn = order.meta.tick_return;
@@ -748,6 +900,14 @@ function Dispatches() {
                         isReturn ? "bg-rose-500/5" : isSent ? "bg-emerald-500/5" : ""
                       }`}
                     >
+                      <td className="px-3 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={selectedKeys.has(order.key)}
+                          onChange={() => toggleSelect(order.key)}
+                          className="h-4 w-4 cursor-pointer rounded border-input"
+                        />
+                      </td>
                       {/* Marketplace Channel Badge */}
                       <td className="px-4 py-3">
                         <span className="inline-flex items-center rounded-md bg-foreground px-2.5 py-1 text-xs font-bold text-background shadow-xs">
@@ -795,13 +955,13 @@ function Dispatches() {
                         />
                       </td>
 
-                      {/* Checkout Photo */}
+                      {/* Box Photo */}
                       <td className="px-4 py-3 text-center">
                         <PhotoCell
                           photoUrl={order.meta.photo_url}
                           onUpload={(url) =>
                             updateField(
-                              { order_number: order.order_number, id: order.rep.id },
+                              { ids: rowIds, order_number: order.order_number, id: order.rep.id },
                               "photo_url",
                               url,
                             )
@@ -817,7 +977,7 @@ function Dispatches() {
                           checked={isSent}
                           onChange={(e) =>
                             updateField(
-                              { order_number: order.order_number, id: order.rep.id },
+                              { ids: rowIds, order_number: order.order_number, id: order.rep.id },
                               "tick_sent",
                               e.target.checked,
                             )
@@ -834,30 +994,13 @@ function Dispatches() {
                           checked={isReturn}
                           onChange={(e) =>
                             updateField(
-                              { order_number: order.order_number, id: order.rep.id },
+                              { ids: rowIds, order_number: order.order_number, id: order.rep.id },
                               "tick_return",
                               e.target.checked,
                             )
                           }
                           disabled={saving}
                           className="h-4 w-4 cursor-pointer rounded border-input accent-rose-600"
-                        />
-                      </td>
-
-                      {/* Tracking Sent */}
-                      <td className="px-4 py-3 text-center">
-                        <input
-                          type="checkbox"
-                          checked={order.rep.tick_send_tracking || false}
-                          onChange={(e) =>
-                            updateField(
-                              { order_number: order.order_number, id: order.rep.id },
-                              "tick_send_tracking",
-                              e.target.checked,
-                            )
-                          }
-                          disabled={saving}
-                          className="h-4 w-4 cursor-pointer rounded border-input"
                         />
                       </td>
 

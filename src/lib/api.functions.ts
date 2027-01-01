@@ -394,6 +394,7 @@ export const updateEntry = createServerFn({ method: "POST" })
 export const updateDispatch = createServerFn({ method: "POST" })
   .validator(
     (data: {
+      ids?: string[] | null;
       invoice_item?: string | null;
       id?: string | null;
       order_number?: string | null;
@@ -423,12 +424,15 @@ export const updateDispatch = createServerFn({ method: "POST" })
     if (data.tick_send_tracking !== undefined) patch["tick_send_tracking"] = data.tick_send_tracking;
     if (data.tick_send_invoice !== undefined) patch["tick_send_invoice"] = data.tick_send_invoice;
 
-    if (!data.invoice_item && !data.id && !data.order_number) {
+    const hasIds = Array.isArray(data.ids) && data.ids.length > 0;
+    if (!hasIds && !data.invoice_item && !data.id && !data.order_number) {
       throw new Error("Missing dispatch target identifier");
     }
     // Fetch existing reason to store metadata
     let query = client.from("transactions").select("id, reason").eq("type", "sold");
-    if (data.invoice_item) {
+    if (hasIds) {
+      query = query.in("id", data.ids!);
+    } else if (data.invoice_item) {
       query = query.eq("invoice_item", data.invoice_item);
     } else if (data.id) {
       query = query.eq("id", data.id);
@@ -457,7 +461,9 @@ export const updateDispatch = createServerFn({ method: "POST" })
     if (Object.keys(patch).length === 0) return { ok: true as const };
 
     let updateQuery = client.from("transactions").update(patch as never).eq("type", "sold");
-    if (data.invoice_item) {
+    if (hasIds) {
+      updateQuery = updateQuery.in("id", data.ids!);
+    } else if (data.invoice_item) {
       updateQuery = updateQuery.eq("invoice_item", data.invoice_item);
     } else if (data.id) {
       updateQuery = updateQuery.eq("id", data.id);
@@ -467,7 +473,68 @@ export const updateDispatch = createServerFn({ method: "POST" })
 
     const { error } = await updateQuery;
     if (error) throw new Error(error.message);
-    await logAudit("update", "dispatch", data.id || data.invoice_item || data.order_number || null, patch);
+    await logAudit("update", "dispatch", data.id || data.invoice_item || data.order_number || (hasIds ? `${data.ids!.length} rows` : null), patch);
+    return { ok: true as const };
+  });
+
+export const bulkUpdateDispatch = createServerFn({ method: "POST" })
+  .validator(
+    (data: {
+      ids: string[];
+      tick_sent?: boolean;
+      tick_return?: boolean;
+      tick_send_invoice?: boolean;
+      tick_send_tracking?: boolean;
+    }) => data,
+  )
+  .handler(async ({ data }) => {
+    const { requireUnlocked, db } = await import("./gate.server");
+    const { logAudit } = await import("./ledger.server");
+    await requireUnlocked();
+    if (!data.ids.length) return { ok: true as const };
+
+    const client = await db();
+    const { data: rows, error: selErr } = await client
+      .from("transactions")
+      .select("id, reason")
+      .in("id", data.ids)
+      .eq("type", "sold");
+    if (selErr) throw new Error(selErr.message);
+
+    const needsMeta = data.tick_sent !== undefined || data.tick_return !== undefined;
+    if (!needsMeta) {
+      const patch: Record<string, unknown> = {};
+      if (data.tick_send_invoice !== undefined) patch["tick_send_invoice"] = data.tick_send_invoice;
+      if (data.tick_send_tracking !== undefined) patch["tick_send_tracking"] = data.tick_send_tracking;
+      if (Object.keys(patch).length > 0) {
+        const { error } = await client.from("transactions").update(patch as never).in("id", data.ids).eq("type", "sold");
+        if (error) throw new Error(error.message);
+      }
+    } else {
+      await Promise.all(
+        (rows ?? []).map(async (r) => {
+          let meta: Record<string, unknown> = {};
+          if (r.reason && r.reason.startsWith("{") && r.reason.endsWith("}")) {
+            try { meta = JSON.parse(r.reason); } catch {}
+          }
+          if (data.tick_sent !== undefined) meta["tick_sent"] = data.tick_sent;
+          if (data.tick_return !== undefined) meta["tick_return"] = data.tick_return;
+          const patch: Record<string, unknown> = { reason: JSON.stringify(meta) };
+          if (data.tick_send_invoice !== undefined) patch["tick_send_invoice"] = data.tick_send_invoice;
+          if (data.tick_send_tracking !== undefined) patch["tick_send_tracking"] = data.tick_send_tracking;
+          const { error } = await client.from("transactions").update(patch as never).eq("id", r.id);
+          if (error) throw new Error(error.message);
+        }),
+      );
+    }
+
+    await logAudit("bulk_update", "dispatch", `${data.ids.length} rows`, {
+      count: data.ids.length,
+      tick_sent: data.tick_sent,
+      tick_return: data.tick_return,
+      tick_send_invoice: data.tick_send_invoice,
+      tick_send_tracking: data.tick_send_tracking,
+    });
     return { ok: true as const };
   });
 
